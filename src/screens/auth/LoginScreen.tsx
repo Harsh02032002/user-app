@@ -26,6 +26,7 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Login'>;
 export default function LoginScreen() {
   const navigation = useNavigation<NavigationProp>();
   const { sendLoginOtp, verifyLoginOtp } = useAuth();
+  const [loginMethod, setLoginMethod] = useState<'email' | 'phone'>('email');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loginMode, setLoginMode] = useState<'password' | 'otp'>('password');
@@ -35,12 +36,28 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  const normalizePhoneInput = (value: string) => {
+    const digits = value.replace(/\D/g, '');
+    if (digits.length > 10 && digits.startsWith('91')) return digits.slice(-10);
+    if (digits.length > 10 && digits.startsWith('0')) return digits.slice(-10);
+    return digits.slice(0, 10);
+  };
+
   const handleRequestOtp = async () => {
-    if (!identifier.trim()) {
+    const trimmed = identifier.trim();
+    if (!trimmed) {
       Toast.show({
         type: 'error',
         text1: 'Required',
-        text2: 'Please enter your Email or Phone Number',
+        text2: loginMethod === 'phone' ? 'Please enter your 10-digit Phone Number' : 'Please enter your Email Address',
+      });
+      return;
+    }
+    if (loginMethod === 'phone' && trimmed.replace(/\D/g, '').length !== 10) {
+      Toast.show({
+        type: 'error',
+        text1: 'Invalid Phone Number',
+        text2: 'Please enter a valid 10-digit mobile number',
       });
       return;
     }
@@ -56,7 +73,7 @@ export default function LoginScreen() {
     setLoading(true);
     try {
       const res = await sendLoginOtp(
-        identifier.trim(),
+        trimmed,
         loginMode === 'password' ? password : undefined
       );
       setOtpInfo({
@@ -67,7 +84,7 @@ export default function LoginScreen() {
       Toast.show({
         type: 'success',
         text1: 'OTP Sent!',
-        text2: res?.message || '6-digit OTP sent to your Email & Phone number',
+        text2: res?.message || '6-digit OTP sent to your registered Email',
       });
     } catch (error: any) {
       Toast.show({
@@ -132,8 +149,6 @@ export default function LoginScreen() {
     }
   };
 
-  const isPhoneInput = /^\d+$/.test(identifier.replace(/\+/g, '')) && identifier.length > 0;
-
   return (
     <View style={styles.container}>
       <KeyboardAvoidingView
@@ -179,6 +194,42 @@ export default function LoginScreen() {
           <View style={styles.formContainer}>
             {!otpStep ? (
               <>
+                {/* Login Identifier Method Toggle (Email vs Phone Number) */}
+                <View style={[styles.modeToggleContainer, { marginBottom: 12 }]}>
+                  <TouchableOpacity
+                    style={[styles.modeTab, styles.methodTab, loginMethod === 'email' && styles.modeTabActive]}
+                    onPress={() => {
+                      setLoginMethod('email');
+                      setIdentifier('');
+                    }}
+                  >
+                    <Feather
+                      name="mail"
+                      size={15}
+                      color={loginMethod === 'email' ? colors.primary : colors.textSecondary}
+                    />
+                    <Text style={[styles.modeTabText, loginMethod === 'email' && styles.modeTabTextActive]}>
+                      Email
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.modeTab, styles.methodTab, loginMethod === 'phone' && styles.modeTabActive]}
+                    onPress={() => {
+                      setLoginMethod('phone');
+                      setIdentifier('');
+                    }}
+                  >
+                    <Feather
+                      name="phone"
+                      size={15}
+                      color={loginMethod === 'phone' ? colors.primary : colors.textSecondary}
+                    />
+                    <Text style={[styles.modeTabText, loginMethod === 'phone' && styles.modeTabTextActive]}>
+                      Phone Number
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
                 {/* Mode Toggle */}
                 <View style={styles.modeToggleContainer}>
                   <TouchableOpacity
@@ -200,17 +251,40 @@ export default function LoginScreen() {
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>Email or Phone Number</Text>
+                  <Text style={styles.label}>
+                    {loginMethod === 'phone' ? 'Phone Number' : 'Email Address'}
+                  </Text>
                   <View style={styles.inputWrapper}>
-                    <Feather name={isPhoneInput ? 'phone' : 'mail'} size={18} color={colors.textTertiary} />
-                    <TextInput
-                      style={styles.input}
-                      placeholder="Enter Email or 10-digit Phone Number"
-                      value={identifier}
-                      onChangeText={setIdentifier}
-                      autoCapitalize="none"
-                      placeholderTextColor={colors.textTertiary}
-                    />
+                    {loginMethod === 'phone' ? (
+                      <>
+                        <Feather name="phone" size={17} color={colors.textTertiary} />
+                        <Text style={styles.countryCode}>+91</Text>
+                        <View style={styles.countryDivider} />
+                        <TextInput
+                          style={styles.input}
+                          placeholder="Enter 10-digit mobile number"
+                          value={identifier}
+                          onChangeText={(val) => setIdentifier(normalizePhoneInput(val))}
+                          keyboardType="phone-pad"
+                          maxLength={10}
+                          autoCapitalize="none"
+                          placeholderTextColor={colors.textTertiary}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <Feather name="mail" size={18} color={colors.textTertiary} />
+                        <TextInput
+                          style={styles.input}
+                          placeholder="Enter your email address"
+                          value={identifier}
+                          onChangeText={setIdentifier}
+                          keyboardType="email-address"
+                          autoCapitalize="none"
+                          placeholderTextColor={colors.textTertiary}
+                        />
+                      </>
+                    )}
                   </View>
                 </View>
 
@@ -420,6 +494,23 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 8,
     alignItems: 'center',
+  },
+  methodTab: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  countryCode: {
+    fontSize: 14,
+    fontFamily: fonts.semiBold,
+    color: colors.text,
+    marginLeft: 8,
+  },
+  countryDivider: {
+    width: 1,
+    height: 20,
+    backgroundColor: colors.border || 'rgba(0,0,0,0.12)',
+    marginLeft: 8,
   },
   modeTabActive: {
     backgroundColor: colors.surface,
