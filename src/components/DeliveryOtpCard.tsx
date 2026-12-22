@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, fonts, hairline, radius, spacing, type } from '../theme';
+import { colors, elevation, fonts, hairline, radius, spacing, type } from '../theme';
 
 type Props = {
   otp?: string | null;
@@ -22,17 +22,17 @@ export function DeliveryOtpCard({ otp, active = false }: Props) {
     >
       <View style={styles.text}>
         <View style={styles.titleRow}>
-          <Ionicons name="lock-closed" size={13} color={active ? colors.primaryInk : colors.textSecondary} />
-          <Text style={[styles.overline, active && styles.overlineActive]}>Delivery code</Text>
+          <Ionicons name="shield-checkmark" size={14} color={active ? colors.warning : colors.textSecondary} />
+          <Text style={[styles.overline, active && styles.overlineActive]}>DELIVERY OTP</Text>
         </View>
-        <Text style={styles.hint}>
-          {active ? 'Your rider is on the way. Share this code when you receive your food.' : 'Share it with your rider only when you receive your food.'}
+        <Text style={[styles.hint, active && styles.hintActive]}>
+          {active ? 'Share this code with your rider at the door.' : 'Share only when you receive your order.'}
         </Text>
       </View>
       <View style={styles.digits}>
         {code.split('').map((d, i) => (
           <View key={i} style={[styles.digit, active && styles.digitActive]}>
-            <Text style={styles.digitText}>{d}</Text>
+            <Text style={[styles.digitText, active && styles.digitTextActive]}>{d}</Text>
           </View>
         ))}
       </View>
@@ -52,29 +52,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   cardActive: {
-    backgroundColor: colors.primarySoft,
-    borderColor: colors.primaryBorder,
+    backgroundColor: colors.inkSurface,
+    borderColor: colors.inkSurface,
+    ...elevation.raised,
   },
   text: { flex: 1, gap: 4 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   overline: { ...type.overline },
-  overlineActive: { color: colors.primaryInk },
+  overlineActive: { color: colors.warning },
   hint: { ...type.caption },
+  hintActive: { color: colors.textOnInkMuted },
   digits: { flexDirection: 'row', gap: 6 },
   digit: {
     width: 34,
     height: 42,
-    borderRadius: radius.sm,
+    borderRadius: radius.sm + 2,
     backgroundColor: colors.surfaceSunken,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  digitActive: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.primaryBorder },
+  digitActive: { backgroundColor: colors.surfaceRaised, borderWidth: 0 },
   digitText: {
-    fontFamily: fonts.displayBold,
-    fontSize: 22,
-    lineHeight: 28,
+    fontFamily: fonts.heavy,
+    fontSize: 20,
+    lineHeight: 26,
     color: colors.text,
     fontVariant: ['tabular-nums'],
   },
+  digitTextActive: { color: colors.primary },
 });
