@@ -39,6 +39,7 @@ import { WishlistScreen } from '../screens/tabs/WishlistScreen';
 import { SettingsScreen } from '../screens/tabs/SettingsScreen';
 import { EditProfileScreen } from '../screens/EditProfileScreen';
 import { MobileNavBar } from '../components/common/MobileNavBar';
+import { FloatingCartBar } from '../components/common/FloatingCartBar';
 import { colors } from '../theme';
 
 export type RootStackParamList = {
@@ -138,6 +139,7 @@ export default function RootNavigator() {
           </Stack.Group>
         )}
       </Stack.Navigator>
+      {isAuthenticated && <FloatingCartBar />}
       {isAuthenticated && <MobileNavBar />}
     </View>
   );
