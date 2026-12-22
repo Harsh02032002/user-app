@@ -1,6 +1,7 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, elevation, fonts, radius, sizes, spacing, type } from '../../theme';
@@ -58,6 +59,9 @@ export const MobileNavBar = () => {
   }
 
   const handlePress = (screenName: string) => {
+    if (Platform.OS !== 'web') {
+      Haptics.selectionAsync().catch(() => {});
+    }
     navigation.navigate('MainTabs', { screen: screenName });
   };
 
@@ -76,8 +80,9 @@ export const MobileNavBar = () => {
             accessibilityState={{ selected: isActive }}
             accessibilityLabel={tab.label}
           >
+            <View style={[styles.activeIndicator, isActive && styles.activeIndicatorVisible]} />
             <View style={[styles.iconPill, isActive && styles.iconPillActive]}>
-              <Ionicons name={(isActive ? tab.icon : tab.outline) as any} size={22} color={tint} />
+              <Ionicons name={(isActive ? tab.icon : tab.outline) as any} size={21} color={tint} />
             </View>
             <Text style={[styles.label, { color: tint }, isActive && styles.labelActive]}>{tab.label}</Text>
           </TouchableOpacity>
@@ -94,28 +99,40 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     flexDirection: 'row',
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceRaised,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
-    paddingTop: 6,
+    paddingTop: 0,
     paddingHorizontal: spacing.xs,
     zIndex: 1000,
     ...elevation.sticky,
   },
   tab: {
     flex: 1,
-    height: TAB_BAR_HEIGHT - 6,
+    height: TAB_BAR_HEIGHT,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2,
   },
-  // Mirrors .sidebar-link-active in the seller/admin panels (bg-primary/10)
+  activeIndicator: {
+    position: 'absolute',
+    top: 0,
+    width: 28,
+    height: 3,
+    borderBottomLeftRadius: 3,
+    borderBottomRightRadius: 3,
+    backgroundColor: 'transparent',
+  },
+  activeIndicatorVisible: {
+    backgroundColor: colors.primary,
+  },
   iconPill: {
-    width: 56,
-    height: 30,
+    width: 48,
+    height: 28,
     borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 4,
   },
   iconPillActive: { backgroundColor: colors.primarySoft },
   label: { ...type.caption, fontSize: 11, lineHeight: 14, fontFamily: fonts.medium },
