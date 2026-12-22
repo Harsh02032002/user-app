@@ -2,9 +2,10 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image, Clipboard, Alert } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { PAYMENT_QR_DATA } from '../assets/qrCodeData';
 import { BottomSheet, Button, Input } from './common';
-import { colors, formatPrice, radius, spacing, type, fonts } from '../theme';
+import { colors, elevation, formatPrice, gradients, radius, spacing, type, fonts } from '../theme';
 
 interface OnlinePaymentModalProps {
   visible: boolean;
@@ -59,10 +60,15 @@ export function OnlinePaymentModal({
         </View>
       }
     >
-      <View style={styles.amountBox}>
-        <Text style={type.overline}>Amount to pay</Text>
+      <LinearGradient
+        colors={[...gradients.primary]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.amountBox}
+      >
+        <Text style={styles.amountLabel}>AMOUNT PAYABLE</Text>
         <Text style={styles.amount}>{formatPrice(Number(Number(amount).toFixed(2)))}</Text>
-      </View>
+      </LinearGradient>
 
       <View style={styles.steps}>
         {['Scan the QR code or copy the UPI ID', 'Pay the exact amount in your UPI app', 'Come back and tap "I have paid"'].map((s, i) => (
@@ -108,13 +114,29 @@ export function OnlinePaymentModal({
 }
 
 const styles = StyleSheet.create({
-  amountBox: { alignItems: 'center', paddingVertical: spacing.md, borderRadius: radius.md, backgroundColor: colors.primarySoft, marginBottom: spacing.lg },
-  amount: { ...type.display, color: colors.primary, fontVariant: ['tabular-nums'], marginTop: 2 },
+  amountBox: {
+    alignItems: 'center',
+    paddingVertical: spacing.lg,
+    borderRadius: radius.lg,
+    marginBottom: spacing.lg,
+    ...elevation.brand,
+  },
+  amountLabel: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1, color: 'rgba(255,255,255,0.85)' },
+  amount: { ...type.display, color: colors.white, fontVariant: ['tabular-nums'], marginTop: 4 },
   steps: { gap: spacing.sm, marginBottom: spacing.lg },
   step: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  stepDot: { width: 20, height: 20, borderRadius: 10, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
-  stepDotText: { fontSize: 11, fontFamily: fonts.bold, color: colors.textSecondary },
-  qrWrapper: { alignSelf: 'center', padding: spacing.md, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, marginBottom: spacing.md },
+  stepDot: { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  stepDotText: { fontSize: 11, fontFamily: fonts.bold, color: colors.primary },
+  qrWrapper: {
+    alignSelf: 'center',
+    padding: spacing.md,
+    borderRadius: radius.xl,
+    borderWidth: 1.5,
+    borderColor: colors.primaryBorder,
+    backgroundColor: colors.white,
+    marginBottom: spacing.md,
+    ...elevation.raised,
+  },
   qrImage: { width: 220, height: 220 },
   payee: { borderRadius: radius.md, borderWidth: 1, borderColor: colors.border },
   payeeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, paddingHorizontal: spacing.md, height: 48 },
