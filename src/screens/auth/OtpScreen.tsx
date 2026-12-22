@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import Toast from 'react-native-toast-message';
+import * as Haptics from 'expo-haptics';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../navigation/RootNavigator';
@@ -46,6 +47,9 @@ export default function OtpScreen() {
     try {
       if (isEmailFlow && email) {
         await verifyEmail(email, otpCode);
+        if (Platform.OS !== 'web') {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        }
         Toast.show({ type: 'success', text1: 'Email verified', text2: 'You can now sign in.' });
         navigation.navigate('Login');
       }
@@ -104,6 +108,7 @@ export default function OtpScreen() {
   return (
     <AuthLayout
       title={isEmailFlow ? 'Verify your email' : 'Verify your phone'}
+      badge="One-Time Passcode"
       subtitle={
         <>
           Enter the 6-digit code sent to{'\n'}
@@ -152,17 +157,18 @@ const styles = StyleSheet.create({
   otpInput: {
     flex: 1,
     maxWidth: 52,
-    height: 56,
-    borderRadius: radius.md,
-    borderWidth: 1,
+    height: 58,
+    borderRadius: radius.md + 2,
+    borderWidth: 1.5,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.inputFill,
     textAlign: 'center',
     fontSize: 22,
-    fontFamily: fonts.semiBold,
+    fontFamily: fonts.heavy,
     color: colors.text,
+    fontVariant: ['tabular-nums'],
   },
-  otpInputFilled: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+  otpInputFilled: { borderColor: colors.primary, backgroundColor: colors.surfaceRaised },
   otpInputError: { borderColor: colors.danger },
   resendRow: { flexDirection: 'row', alignItems: 'center' },
   footerText: { ...type.small, color: colors.textSecondary },
