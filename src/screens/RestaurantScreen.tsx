@@ -33,6 +33,7 @@ interface MenuItem {
   description?: string;
   price: number;
   sellingPrice?: number;
+  discountPrice?: number;
   image?: string;
   category?: string;
   isVeg: boolean;
@@ -158,10 +159,14 @@ export default function RestaurantScreen() {
       return;
     }
     console.log('Adding to cart:', item._id, item.name);
+    const basePrice = Number(item.sellingPrice || item.price || 0);
+    const rawOffer = Number(item.discountPrice || 0);
+    const validDiscount = rawOffer > 0 && rawOffer < basePrice ? rawOffer : undefined;
     const cartItem = {
       id: item._id,
       name: item.name,
-      price: item.sellingPrice || item.price,
+      price: basePrice,
+      discountPrice: validDiscount,
       image: item.image || '',
       sellerId: typeof item.sellerId === 'object' ? item.sellerId._id : sellerId,
       sellerName: typeof item.sellerId === 'object' ? item.sellerId.businessName : sellerName,

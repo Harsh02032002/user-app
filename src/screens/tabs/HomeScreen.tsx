@@ -450,8 +450,8 @@ export function HomeScreen() {
                 addToCart({
                   id: item._id,
                   name: item.name,
-                  price: item.sellingPrice || item.price || 0,
-                  discountPrice: item.discountPrice,
+                  price: sellingPrice,
+                  discountPrice: discountPrice ?? undefined,
                   image: item.image,
                   sellerId: sId,
                   sellerName: sName,
