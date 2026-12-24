@@ -341,7 +341,21 @@ export default function RestaurantScreen() {
                         {item.description}
                       </Text>
                     )}
-                    <Text style={styles.menuItemPrice}>₹{item.sellingPrice || item.price}</Text>
+                    {(() => {
+                      const basePrice = Number(item.sellingPrice || item.price || 0);
+                      const rawOffer = Number(item.discountPrice || 0);
+                      const hasOffer = rawOffer > 0 && rawOffer < basePrice;
+                      return (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Text style={styles.menuItemPrice}>₹{hasOffer ? rawOffer : basePrice}</Text>
+                          {hasOffer && (
+                            <Text style={{ fontSize: 12, color: colors.textTertiary, textDecorationLine: 'line-through' }}>
+                              ₹{basePrice}
+                            </Text>
+                          )}
+                        </View>
+                      );
+                    })()}
                   </View>
                 </View>
                 <View style={styles.menuItemRight}>

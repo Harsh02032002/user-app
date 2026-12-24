@@ -367,9 +367,10 @@ export function HomeScreen() {
   const renderFoodCard = React.useCallback(({ item }: any) => {
     // sellerId is an object from backend with _id, businessName, type
     const sellerType = item.sellerId?.type;
-    const discountPrice = item.discountPrice || null;
-    const sellingPrice = item.sellingPrice || item.price;
-    const discountPercent = discountPrice ? Math.round(((sellingPrice - discountPrice) / sellingPrice) * 100) : 0;
+    const sellingPrice = Number(item.sellingPrice || item.price || 0);
+    const rawDiscount = Number(item.discountPrice || 0);
+    const discountPrice = rawDiscount > 0 && rawDiscount < sellingPrice ? rawDiscount : null;
+    const discountPercent = discountPrice && sellingPrice > 0 ? Math.round(((sellingPrice - discountPrice) / sellingPrice) * 100) : 0;
     
     return (
       <TouchableOpacity style={styles.foodCard} activeOpacity={0.9}>
