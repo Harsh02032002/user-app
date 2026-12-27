@@ -11,6 +11,22 @@ import { getImageUrl } from '../../config/api';
 import { colors, elevation, fonts, formatPrice, gradients, radius, sizes, spacing } from '../../theme';
 
 const SHOW_ON_TABS = new Set(['Home', 'Orders', 'MyPlans', 'Wallet', 'Settings']);
+/** Browse screens with inline ADD but no tab bar: the pill sits just above the safe area */
+const SHOW_ON_BROWSE = new Set(['Search', 'AllMenus']);
+
+const BAR_HEIGHT = 58;
+const BAR_GAP = 10;
+
+/** Bottom offset of the pill, above the tab bar when the screen has one */
+const barOffset = (insetBottom: number, hasTabBar: boolean) =>
+  Math.max(insetBottom, 8) + BAR_GAP + (hasTabBar ? sizes.tabBarHeight : 0);
+
+/** Bottom padding a scroll view needs so its last row clears the tab bar and, when visible, the cart pill */
+export const useBottomBarClearance = (hasTabBar = true) => {
+  const insets = useSafeAreaInsets();
+  const { totalItems } = useCart();
+  return barOffset(insets.bottom, hasTabBar) + (totalItems > 0 ? BAR_HEIGHT + BAR_GAP : 0) + spacing.lg;
+};
 
 /**
  * Swiggy/Zomato-style floating cart pill that hovers cleanly above MobileNavBar
@@ -47,14 +63,15 @@ export const FloatingCartBar: React.FC = () => {
     return unsubscribe;
   }, [navigation]);
 
-  if (totalItems <= 0 || !SHOW_ON_TABS.has(currentScreen)) {
+  const onTab = SHOW_ON_TABS.has(currentScreen);
+  if (totalItems <= 0 || (!onTab && !SHOW_ON_BROWSE.has(currentScreen))) {
     return null;
   }
 
   const firstItem = items[0];
   const thumb = firstItem?.image ? getImageUrl(firstItem.image) : null;
   const sellerName = firstItem?.sellerName || 'Your Kitchen';
-  const bottomOffset = sizes.tabBarHeight + Math.max(insets.bottom, 8) + 10;
+  const bottomOffset = barOffset(insets.bottom, onTab);
 
   const handlePress = () => {
     if (Platform.OS !== 'web') {
@@ -121,6 +138,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: BAR_HEIGHT,
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: radius.lg,
