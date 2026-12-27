@@ -16,13 +16,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
-import { Button, Divider, EmptyState, Input, Notice, PriceRow, ScreenHeader, StickyFooter, VegIndicator } from '../components/common';
+import { Button, Chip, Divider, EmptyState, Input, Notice, PriceRow, ScreenHeader, StickyFooter, VegIndicator } from '../components/common';
 import { useCart, getCartUnitPrice } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { DeliveryMap } from '../components/common/DeliveryMap';
 import api from '../services/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LOCATION_COORDS_KEY, LOCATION_NAME_KEY } from '../utils/location';
+import type { SavedAddress } from './AddressesScreen';
 import { OnlinePaymentModal } from '../components/OnlinePaymentModal';
 import { SERVICE_RADIUS_KM } from '../config/serviceArea';
 import { colors, elevation, fonts, formatPrice, radius, spacing, surfaces, type } from '../theme';
@@ -580,6 +581,24 @@ export function CheckoutScreen() {
 
   // ─── Presentation ───────────────────────────────────────────────────
 
+  // Saved addresses only fill in the form; the delivery point stays the GPS location on the map
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  useEffect(() => {
+    api.user.getAddresses()
+      .then((res: any) => setSavedAddresses([...(res?.addresses || [])].sort((a, b) => Number(b.isDefault) - Number(a.isDefault))))
+      .catch(() => {});
+  }, []);
+  const streetOf = (a: SavedAddress) => [a.fullAddress, a.street, a.landmark].filter(Boolean).join(', ');
+  const applySavedAddress = (a: SavedAddress) =>
+    setDeliveryAddress(prev => ({
+      name: a.contactName || prev.name,
+      phone: a.phone || prev.phone,
+      street: streetOf(a),
+      city: a.city || '',
+      state: a.state || '',
+      pincode: a.pincode || '',
+    }));
+
   const scrollRef = React.useRef<ScrollView>(null);
   const paymentY = React.useRef(0);
 
@@ -662,6 +681,23 @@ export function CheckoutScreen() {
               {userLocation ? (
                 <View style={styles.map}>
                   <DeliveryMap userCoords={userLocation} height={140} />
+                </View>
+              ) : null}
+
+              {savedAddresses.length > 0 ? (
+                <View style={styles.saved}>
+                  <Text style={type.label}>Saved addresses</Text>
+                  <View style={styles.savedChips}>
+                    {savedAddresses.map((a) => (
+                      <Chip
+                        key={a._id}
+                        label={`${(a.label || 'other').replace(/^\w/, (l) => l.toUpperCase())} · ${a.city}`}
+                        icon={a.label === 'home' ? 'home-outline' : a.label === 'work' ? 'briefcase-outline' : 'location-outline'}
+                        selected={deliveryAddress.street === streetOf(a) && deliveryAddress.pincode === a.pincode}
+                        onPress={() => applySavedAddress(a)}
+                      />
+                    ))}
+                  </View>
                 </View>
               ) : null}
 
@@ -963,6 +999,8 @@ const styles = StyleSheet.create({
   gps: { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, borderRadius: radius.pill, backgroundColor: colors.primarySoft, borderWidth: 1, borderColor: colors.primaryBorder, marginBottom: spacing.md },
   gpsText: { ...type.label, color: colors.primaryInk },
   map: { borderRadius: radius.md, overflow: 'hidden', marginBottom: spacing.md },
+  saved: { gap: spacing.sm, marginBottom: spacing.lg },
+  savedChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   field: { marginBottom: spacing.md },
   fieldRow: { flexDirection: 'row', gap: spacing.md },
 
