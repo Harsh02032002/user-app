@@ -853,7 +853,7 @@ const styles = StyleSheet.create({
   inputFocused: { borderColor: colors.primary, backgroundColor: colors.surfaceRaised },
   inputError: { borderColor: colors.danger },
   inputDisabled: { backgroundColor: colors.surfaceMuted },
-  input: { flex: 1, fontSize: 15, fontFamily: fonts.regular, color: colors.text, paddingVertical: Platform.OS === 'ios' ? spacing.md : spacing.sm },
+  input: { flex: 1, minWidth: 0, fontSize: 15, fontFamily: fonts.regular, color: colors.text, paddingVertical: Platform.OS === 'ios' ? spacing.md : spacing.sm },
   inputMultiline: { minHeight: 88, textAlignVertical: 'top', paddingVertical: 0 },
   inputMessageRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.xs + 2 },
   errorText: { ...type.caption, color: colors.danger },
