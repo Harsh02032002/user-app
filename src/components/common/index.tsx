@@ -693,6 +693,7 @@ export const QuantityStepper: React.FC<{
       }}
       disabled={disabled}
       style={styles.stepperBtn}
+      accessibilityRole="button"
       accessibilityLabel="Decrease quantity"
       hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
     >
@@ -706,6 +707,7 @@ export const QuantityStepper: React.FC<{
       }}
       disabled={disabled}
       style={styles.stepperBtn}
+      accessibilityRole="button"
       accessibilityLabel="Increase quantity"
       hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
     >
