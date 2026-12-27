@@ -67,6 +67,12 @@ const STATUS_TABS = [
 const TRACKING_POLL_MS = 15000;
 const RATING_WORDS = ['', 'Poor', 'Below average', 'Good', 'Very good', 'Excellent'];
 
+/** [lng, lat] of an address, when it has one */
+const pointOf = (address: any): [number, number] | undefined => {
+  const c = address?.location?.coordinates;
+  return Array.isArray(c) && c.length === 2 ? [Number(c[0]), Number(c[1])] : undefined;
+};
+
 const sellerNameOf = (order?: Order | null) => (typeof order?.sellerId === 'object' ? order?.sellerId?.businessName : '') || order?.sellerName || 'Kitchen';
 
 export function OrdersScreen() {
@@ -357,9 +363,8 @@ export function OrdersScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={type.subheading} numberOfLines={1}>{sellerNameOf(order)}</Text>
-            <Text style={type.caption} numberOfLines={1}>
-              {new Date(order.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} · #{order.orderNumber}
-            </Text>
+            <Text style={type.caption} numberOfLines={1}>#{order.orderNumber}</Text>
+            <Text style={type.caption}>{new Date(order.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</Text>
           </View>
           <StatusBadge status={order.status} />
         </TouchableOpacity>
@@ -420,6 +425,9 @@ export function OrdersScreen() {
   const trackDelivery = trackingData?.deliveryStatus ?? selectedOrder?.deliveryStatus;
   const trackHeadline = getHeadline(trackStatus, trackDelivery, trackingData?.riderInfo?.name);
   const trackMoving = ACTIVE_STATUSES.includes(trackStatus);
+  // The backend may send empty points; the kitchen's and delivery addresses are the fallback
+  const pickup = trackingData?.pickupCoords?.lat ? trackingData.pickupCoords : pointOf(selectedOrder?.sellerId?.address);
+  const drop = trackingData?.dropCoords?.lat ? trackingData.dropCoords : pointOf((selectedOrder as any)?.deliveryAddress);
   const mapHeight = Math.round(windowHeight * 0.38);
 
   return (
@@ -466,10 +474,10 @@ export function OrdersScreen() {
       <Modal visible={showTrackingModal} animationType="slide" onRequestClose={closeTrackingModal} statusBarTranslucent>
         <View style={styles.tracking}>
           {/* The map falls back to a sample city without a pickup point, so wait for the real one */}
-          {trackingData?.pickupCoords ? (
+          {trackingData && pickup ? (
             <DeliveryMap
-              pickupCoords={trackingData.pickupCoords}
-              dropCoords={trackingData.dropCoords}
+              pickupCoords={pickup}
+              dropCoords={drop}
               riderCoords={trackingData.riderLocation}
               restaurantName={trackingData.restaurantName || sellerNameOf(selectedOrder)}
               height={mapHeight}
