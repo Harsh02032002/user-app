@@ -5,6 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { Button, Divider, EmptyState, PriceRow, QuantityStepper, ScreenHeader, StickyFooter, VegIndicator } from '../components/common';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { LOCATION_COORDS_KEY } from '../utils/location';
 import { useCart, getCartUnitPrice, CartItem } from '../context/CartContext';
 import { getImageUrl } from '../config/api';
 import api from '../services/api';
@@ -16,30 +18,42 @@ export function CartScreen() {
   const navigation = useNavigation<any>();
   const { items: cartItems, totalItems, totalAmount, updateQuantity, removeFromCart, clearCart } = useCart();
   const [gstSettings, setGstSettings] = useState<any>(null);
-  const [platformConfig, setPlatformConfig] = useState<any>(null);
+  const [delivery, setDelivery] = useState<{ fee: number; distanceKm: number } | null>(null);
 
   useEffect(() => {
-    const fetchSettings = async () => {
-      try {
-        const [gstRes, platRes] = await Promise.all([
-          api.user.getGSTSettings(),
-          api.user.getPlatformConfig(),
-        ]);
-        if (gstRes?.data) setGstSettings(gstRes.data);
-        if (platRes?.data) setPlatformConfig(platRes.data);
-      } catch (e) {
-        console.log('Error fetching settings in CartScreen:', e);
-      }
-    };
-    fetchSettings();
+    api.user.getGSTSettings()
+      .then((res: any) => { if (res?.data) setGstSettings(res.data); })
+      .catch((e: any) => console.log('Error fetching GST settings in CartScreen:', e));
   }, []);
+
+  const seller = cartItems.find((i) => !!i.sellerId);
+  const sellerId = seller?.sellerId;
+
+  // The same distance-based fee checkout uses, so the two screens agree
+  useEffect(() => {
+    if (!sellerId) return;
+    let active = true;
+    (async () => {
+      try {
+        const saved = await AsyncStorage.getItem(LOCATION_COORDS_KEY);
+        const coords = saved ? JSON.parse(saved) : null;
+        const res = coords?.lat && coords?.lng
+          ? await api.user.calculateDeliveryFee({ sellerId, customerLng: coords.lng, customerLat: coords.lat })
+          : null;
+        if (active) setDelivery(res?.success && res.serviceable && res.customerFee != null ? { fee: Number(res.customerFee), distanceKm: res.distanceKm } : null);
+      } catch {
+        if (active) setDelivery(null);
+      }
+    })();
+    return () => { active = false; };
+  }, [sellerId]);
 
   const foodGstEnabled = gstSettings?.foodGSTEnabled ?? false;
   const foodGstRate = foodGstEnabled
     ? ((Number(gstSettings?.foodCGSTRate) || 0) + (Number(gstSettings?.foodSGSTRate) || 0))
     : 0;
 
-  const deliveryFee = platformConfig?.deliveryFee != null ? Number(platformConfig.deliveryFee) : 0;
+  const deliveryFee = delivery?.fee ?? 0;
   const gst = foodGstEnabled ? Math.round(totalAmount * (foodGstRate / 100)) : 0;
 
   // The platform fee is a settlement figure the backend never charges to the customer (see
@@ -47,7 +61,6 @@ export function CartScreen() {
   const total = totalAmount + deliveryFee + gst;
   const savings = cartItems.reduce((sum, i) => sum + Math.max(0, Number(i.price) - getCartUnitPrice(i)) * i.quantity, 0);
 
-  const seller = cartItems.find((i) => !!i.sellerId);
   const sellerName = seller?.sellerName || cartItems[0]?.sellerName || 'Your kitchen';
 
   const handleBrowseFood = () => navigation.navigate('MainTabs', { screen: 'Home' });
@@ -162,11 +175,15 @@ export function CartScreen() {
             <View style={[styles.card, styles.bill]}>
               <Text style={styles.billTitle} accessibilityRole="header">Bill summary</Text>
               <PriceRow label="Item total" value={formatPrice(totalAmount)} />
-              {deliveryFee > 0 ? <PriceRow label="Delivery fee (estimate)" value={formatPrice(deliveryFee)} /> : null}
+              {delivery ? (
+                <PriceRow label={`Delivery fee (${delivery.distanceKm} km)`} value={deliveryFee > 0 ? formatPrice(deliveryFee) : 'Free'} tone={deliveryFee > 0 ? 'default' : 'success'} />
+              ) : (
+                <PriceRow label="Delivery fee" value="At checkout" tone="muted" />
+              )}
               {gst > 0 ? <PriceRow label={`GST (${foodGstRate}%)`} value={formatPrice(gst)} /> : null}
               <Divider style={{ marginVertical: spacing.sm }} />
               <PriceRow label="To pay" value={formatPrice(total)} emphasis />
-              <Text style={[type.caption, { marginTop: 2 }]}>The delivery fee depends on distance. You&apos;ll see the final amount at checkout.</Text>
+              <Text style={[type.caption, { marginTop: 2 }]}>The delivery fee depends on your address. You&apos;ll see the final amount at checkout.</Text>
               {savings > 0 ? (
                 <View style={styles.savings}>
                   <Ionicons name="pricetag" size={14} color={colors.successStrong} />
