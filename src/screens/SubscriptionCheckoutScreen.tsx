@@ -272,7 +272,7 @@ export default function SubscriptionCheckoutScreen() {
               <Ionicons name="checkmark" size={40} color={colors.white} />
             </View>
             <Text style={[type.display, { textAlign: 'center' }]} accessibilityRole="header">Plan activated!</Text>
-            <Text style={styles.doneText}>Your {planName} plan with {homeChefName} is ready. Your balance is used automatically when you order from them.</Text>
+            <Text style={styles.doneText}>Your {planName} plan with {homeChefName} is ready. Choose your subscription balance at checkout when you order from them.</Text>
             <Button title="View my subscription" onPress={() => { setActivated(false); navigation.navigate('Subscriptions'); }} fullWidth />
           </View>
         </View>
