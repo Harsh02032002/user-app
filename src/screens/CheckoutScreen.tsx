@@ -77,8 +77,6 @@ export function CheckoutScreen() {
     subscriptionUsed?: number;
   } | null>(null);
 
-  // Combined subscription balance from all active subscriptions
-  const totalSubBalance = activeSubs.reduce((sum, s) => sum + (s.remainingBalance || 0), 0);
   
   // Delivery address form - directly entered, not saved separately
   const [deliveryAddress, setDeliveryAddress] = useState({
@@ -181,7 +179,7 @@ export function CheckoutScreen() {
 
   // Authoritative totals from the backend (items, distance-based delivery fee, GST) — the same
   // pricing used when the order is placed. The local figures above are only a loading fallback.
-  const [serverQuote, setServerQuote] = useState<{ subtotal: number; deliveryFee: number; taxTotal: number; grandTotal: number; distanceKm: number } | null>(null);
+  const [serverQuote, setServerQuote] = useState<{ subtotal: number; deliveryFee: number; taxTotal: number; grandTotal: number; distanceKm: number; subscription?: { balance: number; amountUsed: number; daysUsed: number; payable: number } | null } | null>(null);
   const [quoteProblem, setQuoteProblem] = useState<string | null>(null);
   const quoteSellerId = cartItems.find(i => !!i.sellerId)?.sellerId;
   const quoteKey = JSON.stringify(cartItems.map(i => [i.id, i.quantity]));
@@ -201,7 +199,13 @@ export function CheckoutScreen() {
   // Platform fee is recorded for settlement only and never added to what the customer pays
   const total = serverQuote?.grandTotal ?? (totalAmount + totalGst + deliveryFee);
   const walletAmount = useWallet ? Math.min(walletBalance, total) : 0;
-  const payableAmount = total - walletAmount;
+
+  // Only a plan with this cart's kitchen can pay, and the backend uses one plan per order: the fullest
+  const cartSellerId = String(typeof quoteSellerId === 'object' ? (quoteSellerId as any)?._id : quoteSellerId || '');
+  const totalSubBalance = serverQuote?.subscription?.balance
+    ?? Math.max(0, ...activeSubs.filter(s => String(s.homeChef?._id || '') === cartSellerId).map(s => s.remainingBalance || 0));
+  const subscriptionAmount = selectedPayment?.type === 'subscription' ? Math.min(totalSubBalance, total) : 0;
+  const payableAmount = Math.round((total - walletAmount - subscriptionAmount) * 100) / 100;
 
   const paymentMethods: PaymentMethod[] = [
     // { id: 'razorpay', name: 'Pay Online (Cards, UPI, NetBanking)', icon: 'card-outline', type: 'razorpay' },
@@ -383,13 +387,16 @@ export function CheckoutScreen() {
               image: item.image,
             })),
             deliveryAddress: {
+              name: deliveryAddress.name || user?.name || 'Customer',
+              phone: deliveryAddress.phone || user?.phone || '',
+              location: userLocation ? { type: 'Point', coordinates: [userLocation[0], userLocation[1]] } : undefined,
               street: deliveryAddress.street?.trim() || '',
               city: deliveryAddress.city?.trim() || 'Chandigarh',
               state: deliveryAddress.state?.trim() || 'Chandigarh',
               pincode: deliveryAddress.pincode?.trim() || '',
               fullAddress: `${deliveryAddress.street?.trim() || ''}, ${deliveryAddress.city?.trim() || 'Chandigarh'}, ${deliveryAddress.pincode?.trim() || ''}`.replace(/^, |, $/, ''),
             },
-            subscriptionIds: activeSubs.map(s => s._id),
+            sellerId: cartSellerId,
             totalAmount: total,
           };
 
@@ -399,9 +406,9 @@ export function CheckoutScreen() {
           clearCart();
           setSuccessOrderData({
             orderNumber: subResponse?.order?.orderNumber || 'DN-ORDER',
-            // What the backend actually deducted, when it says so
-            total: Number(subResponse?.order?.subtotal) || total,
+            total: Number(subResponse?.billing?.grandTotal) || total,
             paymentMethodName: 'Subscription balance',
+            subscriptionUsed: Number(subResponse?.billing?.subscriptionUsed) || 0,
           });
         }
         return;
@@ -457,7 +464,7 @@ export function CheckoutScreen() {
       isSubmittingRef.current = false;
       setLoading(false);
     }
-  }, [cartItems, deliveryAddress, selectedPayment, total, totalAmount, walletBalance, clearCart, navigation, processWalletPayment, user, deliveryPricing, userLocation, loading]);
+  }, [cartItems, deliveryAddress, selectedPayment, total, totalAmount, walletBalance, clearCart, navigation, processWalletPayment, user, deliveryPricing, userLocation, loading, totalSubBalance, cartSellerId]);
 
   const processPaymentFailure = (orderId: string) => {
     Alert.alert('Payment Failed', 'Your payment was not successful. Please try again.');
@@ -609,7 +616,7 @@ export function CheckoutScreen() {
   const paymentY = React.useRef(0);
 
   const notServiceable = !!deliveryPricing && !deliveryPricing.serviceable;
-  const hasSubscription = activeSubs.length > 0 && totalSubBalance > 0;
+  const hasSubscription = totalSubBalance > 0;
   const subShortfall = Math.max(0, total - totalSubBalance);
   const walletShortfall = Math.max(0, total - walletBalance);
   const shownDeliveryFee = serverQuote?.deliveryFee ?? deliveryFee;
@@ -731,21 +738,11 @@ export function CheckoutScreen() {
                   text={
                     subShortfall > 0
                       ? `${formatPrice(subShortfall)} extra will be charged online`
-                      : activeSubs.length > 1 ? `${activeSubs.length} plans combined` : 'Covers this order in full'
+                      : `Covers this order${serverQuote?.subscription?.daysUsed ? ` · uses ${serverQuote.subscription.daysUsed} plan ${serverQuote.subscription.daysUsed === 1 ? 'day' : 'days'}` : ''}`
                   }
                   selected={selectedPayment?.type === 'subscription'}
                   onPress={() => setSelectedPayment({ id: 'subscription', name: 'Pay from Subscription Balance', icon: 'star', type: 'subscription' })}
                 >
-                  {activeSubs.length > 1 ? (
-                    <View style={styles.plans}>
-                      {activeSubs.map((s, i) => (
-                        <View key={s._id || i} style={styles.planRow}>
-                          <Text style={styles.planText} numberOfLines={1}>{s.homeChef?.shopName || s.homeChef?.businessName || `Plan ${i + 1}`}</Text>
-                          <Text style={styles.planText}>{formatPrice(s.remainingBalance)}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  ) : null}
                 </PaymentOption>
               ) : null}
 
@@ -807,6 +804,7 @@ export function CheckoutScreen() {
                 />
               )}
               {shownTaxes >= 0.01 ? <PriceRow label="GST" value={formatPrice(shownTaxes)} /> : null}
+              {subscriptionAmount > 0 ? <PriceRow label="From subscription" value={`- ${formatPrice(subscriptionAmount)}`} tone="success" /> : null}
               {walletAmount > 0 ? <PriceRow label="From wallet" value={`- ${formatPrice(walletAmount)}`} tone="success" /> : null}
               <Divider style={{ marginVertical: spacing.sm }} />
               <PriceRow label="You pay" value={formatPrice(payableAmount)} emphasis />
@@ -830,7 +828,7 @@ export function CheckoutScreen() {
               <Text style={type.label} numberOfLines={1}>{methodLabel}</Text>
             </TouchableOpacity>
             <Button
-              title={notServiceable ? 'Not deliverable here' : `Place order · ${formatPrice(payableAmount)}`}
+              title={notServiceable ? 'Not deliverable here' : payableAmount > 0 ? `Place order · ${formatPrice(payableAmount)}` : 'Place order'}
               onPress={handlePlaceOrder}
               loading={loading}
               disabled={notServiceable}
@@ -870,7 +868,8 @@ export function CheckoutScreen() {
                 fullAddress: `${deliveryAddress.street?.trim() || ''}, ${deliveryAddress.city?.trim() || 'Chandigarh'}, ${deliveryAddress.pincode?.trim() || ''}`.replace(/^, |, $/, ''),
                 location: userLocation ? { type: 'Point', coordinates: [userLocation[0], userLocation[1]] } : undefined,
               },
-              paymentMethod: 'online',
+              // Hybrid: the plan pays its part, this transfer the rest
+              paymentMethod: selectedPayment?.type === 'subscription' ? 'hybrid' : 'online',
               transactionId: txnId || `UPI_${Date.now()}`,
               totalAmount: total,
               subtotal: totalAmount,
@@ -885,6 +884,7 @@ export function CheckoutScreen() {
               total: total,
               // Manual UPI payments are confirmed by Dabba Nation, so the order starts as payment-pending
               paymentMethodName: orderResponse.order?.paymentStatus === 'paid' ? 'Online UPI Payment' : 'Online UPI · awaiting confirmation',
+              subscriptionUsed: Number(orderResponse.billing?.subscriptionUsed) || 0,
             });
           } catch (err: any) {
             Alert.alert('Error', err.message || 'Failed to place order');
@@ -1019,9 +1019,6 @@ const styles = StyleSheet.create({
   optionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   optionIcon: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.successSoft, alignItems: 'center', justifyContent: 'center' },
   optionIconDark: { backgroundColor: 'rgba(249,247,240,0.12)' },
-  plans: { marginTop: spacing.md, paddingTop: spacing.sm, gap: 4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(249,247,240,0.25)' },
-  planRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
-  planText: { ...type.caption, color: colors.textOnInkMuted, flexShrink: 1 },
 
   line: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 5 },
   qty: { ...type.small, color: colors.textSecondary },
