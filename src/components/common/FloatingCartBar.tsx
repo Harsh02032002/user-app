@@ -12,7 +12,7 @@ import { colors, elevation, fonts, formatPrice, gradients, radius, sizes, spacin
 
 const SHOW_ON_TABS = new Set(['Home', 'Orders', 'MyPlans', 'Wallet', 'Settings']);
 /** Browse screens with inline ADD but no tab bar: the pill sits just above the safe area */
-const SHOW_ON_BROWSE = new Set(['Search', 'AllMenus', 'Restaurant']);
+const SHOW_ON_BROWSE = new Set(['Search', 'AllMenus', 'Restaurant', 'SubscriptionItems']);
 
 const BAR_HEIGHT = 58;
 const BAR_GAP = 10;
