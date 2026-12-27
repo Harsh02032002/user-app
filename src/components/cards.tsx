@@ -164,6 +164,7 @@ export const FoodCard: React.FC<{
   const img = getImageUrl(item.image);
   const sellerName = typeof item.sellerId === 'object' ? item.sellerId?.businessName : undefined;
   const unavailable = item.isAvailable === false;
+  const meta = [item.preparationTime ? `${item.preparationTime} min` : null, showSeller ? sellerName : null].filter(Boolean).join(' · ');
   // ADD is a sibling of the pressable areas, not a child: a pressable parent would hide it from screen readers
   return (
     <View style={[styles.foodCard, width ? { width } : null, style]}>
@@ -178,9 +179,8 @@ export const FoodCard: React.FC<{
         </View>
       </TouchableOpacity>
       <View style={styles.foodActionRow} pointerEvents="box-none">
-        <View style={styles.foodTags} pointerEvents="none">
+        <View pointerEvents="none">
           <VegIndicator isVeg={!!item.isVeg} size={14} />
-          {item.rating ? <Rating rating={item.rating} pill /> : null}
         </View>
         <AddToCartButton quantity={quantity} onAdd={onAdd} onIncrement={onIncrement} onDecrement={onDecrement} disabled={unavailable} />
       </View>
@@ -193,18 +193,13 @@ export const FoodCard: React.FC<{
         accessibilityLabel={[item.name, formatPrice(final), item.isVeg ? 'vegetarian' : 'non-vegetarian', showSeller && sellerName ? `from ${sellerName}` : null].filter(Boolean).join(', ')}
       >
         <Text style={type.subheading} numberOfLines={1}>{item.name}</Text>
-        {showSeller && sellerName ? <Text style={type.caption} numberOfLines={1}>{sellerName}</Text> : null}
+        {meta ? <Text style={type.caption} numberOfLines={1}>{meta}</Text> : null}
         <View style={styles.foodFooter}>
           <View style={styles.foodPrice}>
             <Text style={type.price}>{formatPrice(final)}</Text>
-            {strike ? <Text style={styles.strike}>{formatPrice(strike)}</Text> : null}
+            {strike ? <Text style={[styles.strike, { flexShrink: 1 }]} numberOfLines={1}>{formatPrice(strike)}</Text> : null}
           </View>
-          {item.preparationTime ? (
-            <View style={styles.inlineMeta}>
-              <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
-              <Text style={type.caption}>{item.preparationTime} min</Text>
-            </View>
-          ) : null}
+          {item.rating ? <Rating rating={item.rating} pill /> : null}
         </View>
       </TouchableOpacity>
     </View>
@@ -405,14 +400,13 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     marginTop: -12,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.sm + 1,
     zIndex: 1,
   },
-  foodTags: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   foodBody: { paddingHorizontal: spacing.sm + 1, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: 2 },
-  foodPrice: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  foodPrice: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: 6 },
   inlineMeta: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  foodFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
+  foodFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 4 },
   strike: { ...type.caption, color: colors.textTertiary, textDecorationLine: 'line-through' },
 
   foodRow: { flexDirection: 'row', paddingVertical: spacing.lg + 2 },
