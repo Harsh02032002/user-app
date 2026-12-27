@@ -69,7 +69,7 @@ export const MobileNavBar = () => {
     <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 8) }]} accessibilityRole="tablist">
       {TABS.map((tab) => {
         const isActive = currentScreen === tab.name;
-        const tint = isActive ? colors.primary : colors.textTertiary;
+        const tint = isActive ? colors.primary : colors.textSecondary;
         return (
           <TouchableOpacity
             key={tab.name}
