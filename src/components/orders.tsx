@@ -51,7 +51,7 @@ export const getHeadline = (status: string, deliveryStatus?: string | null, ride
   if (status === 'ready') return { icon: 'bag-check', title: 'Your food is ready', text: deliveryStatus ? `${rider} is heading to the kitchen.` : 'We are finding a rider for you.' };
   if (status === 'preparing') return { icon: 'restaurant', title: 'Cooking your order', text: deliveryStatus ? `${rider} is heading to the kitchen.` : 'The kitchen is preparing it fresh.' };
   if (status === 'confirmed') return { icon: 'checkmark-done', title: 'Order confirmed', text: 'The kitchen will start cooking shortly.' };
-  return { icon: 'time', title: 'Waiting for the kitchen', text: 'They usually confirm within a few minutes.' };
+  return { icon: 'time', title: 'Waiting for the kitchen', text: 'This updates as soon as they confirm.' };
 };
 
 /** Thin bar that glides to the current step */
