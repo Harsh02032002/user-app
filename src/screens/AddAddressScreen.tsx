@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Switch, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
+import * as Location from 'expo-location';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { RootStackParamList } from '../navigation/RootNavigator';
@@ -22,6 +23,21 @@ const LABELS: { key: Label; label: string; icon: React.ComponentProps<typeof Ion
   { key: 'work', label: 'Work', icon: 'briefcase-outline' },
   { key: 'other', label: 'Other', icon: 'location-outline' },
 ];
+
+/** Map point of the typed address. Never the phone's own position: people save addresses while away from them. */
+const findCoordinates = async (parts: string[]): Promise<{ lat: number; lng: number } | null> => {
+  // Most precise first, then the area on its own
+  for (const query of [parts.join(', '), parts.slice(-3).join(', ')]) {
+    try {
+      const [hit] = await Location.geocodeAsync(query);
+      if (hit) return { lat: hit.latitude, lng: hit.longitude };
+    } catch (e) {
+      console.log('[AddAddress] geocode error', e);
+      return null;
+    }
+  }
+  return null;
+};
 
 export default function AddAddressScreen() {
   const navigation = useNavigation<NavigationProp>();
@@ -104,15 +120,20 @@ export default function AddAddressScreen() {
 
     setLoading(true);
     try {
+      // The backend rejects a new address that has no map point
+      const point = await findCoordinates([payload.fullAddress, payload.street, payload.city, payload.state, payload.pincode].filter(Boolean) as string[]);
+      // Adding reads lat/lng, editing stores `location` as sent
+      const body = { ...payload, ...(point ? { ...point, location: { type: 'Point', coordinates: [point.lng, point.lat] } } : {}) };
       if (editId) {
-        await api.user.updateAddress(editId, payload);
+        await api.user.updateAddress(editId, body);
       } else {
-        await api.user.addAddress(payload);
+        await api.user.addAddress(body);
       }
       Toast.show({ type: 'success', text1: editId ? 'Address updated' : 'Address saved' });
       navigation.goBack();
     } catch (error: any) {
-      Alert.alert('Could not save address', error?.message || 'Please try again.');
+      console.log('[AddAddress] save error', error?.message);
+      Toast.show({ type: 'error', text1: 'Could not save address', text2: 'Check the address and your location permission, then try again.' });
     } finally {
       setLoading(false);
     }
