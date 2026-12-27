@@ -344,7 +344,7 @@ const toneColors = (tone: Tone) => {
     case 'warning': return { bg: colors.warningSoft, fg: colors.warningStrong };
     case 'danger':
     case 'error': return { bg: colors.dangerSoft, fg: colors.danger };
-    case 'info': return { bg: colors.infoSoft, fg: colors.info };
+    case 'info': return { bg: colors.infoSoft, fg: colors.infoStrong };
     default: return { bg: colors.surfaceMuted, fg: colors.textSecondary };
   }
 };
