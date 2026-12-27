@@ -29,6 +29,8 @@ interface HomeChef {
     city?: string;
   };
   speciality?: string;
+  cuisines?: string[];
+  distanceKm?: number | null;
 }
 
 export default function SelectHomeChefScreen() {
@@ -41,12 +43,10 @@ export default function SelectHomeChefScreen() {
   const [homeChefs, setHomeChefs] = useState<HomeChef[]>([]);
   const [selectedChef, setSelectedChef] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
   const [locationName, setLocationName] = useState<string>('');
 
   // Prevent blank screen - ensure component is mounted before fetching
   useEffect(() => {
-    setMounted(true);
     const timer = setTimeout(() => {
       fetchHomeChefs();
     }, 100);
@@ -122,18 +122,18 @@ export default function SelectHomeChefScreen() {
       <ScreenHeader title="Choose your home chef" subtitle="Step 1 of 2" />
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <Card style={styles.planCard}>
-          <Text style={type.overline}>Selected plan</Text>
+        <Card style={styles.planCard} variant="flat">
+          <Text style={[type.overline, { color: colors.textOnInkMuted }]}>Selected plan</Text>
           <View style={styles.planRow}>
-            <Text style={[type.heading, { flex: 1 }]} numberOfLines={1}>{planName}</Text>
-            <Text style={[type.price, { fontSize: 18 }]}>{formatPrice(amount)}</Text>
+            <Text style={styles.planName} numberOfLines={1}>{planName}</Text>
+            <Text style={[type.price, { fontSize: 18, color: colors.textOnInk }]}>{formatPrice(amount)}</Text>
           </View>
-          <Text style={type.caption}>
+          <Text style={[type.caption, { color: colors.textOnInkMuted }]}>
             {durationDays ? `${durationDays} days` : ''}{perDayValue ? ` · ${formatPrice(perDayValue)} per day` : ''}
           </Text>
         </Card>
 
-        <Text style={[type.heading, { marginTop: spacing.xxl }]}>Who should cook for you?</Text>
+        <Text style={[type.title, { marginTop: spacing.xxl }]} accessibilityRole="header">Who should cook for you?</Text>
         <Text style={[type.caption, { marginTop: 2, marginBottom: spacing.md }]}>
           {locationName ? `Home chefs within ${SERVICE_RADIUS_KM} km of ${locationName}` : 'Home chefs near you'}
         </Text>
@@ -167,10 +167,12 @@ export default function SelectHomeChefScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={type.subheading} numberOfLines={1}>{chef.businessName}</Text>
-                    {chef.speciality ? <Text style={type.caption} numberOfLines={1}>{chef.speciality}</Text> : null}
+                    {chef.speciality || chef.cuisines?.length ? <Text style={type.caption} numberOfLines={1}>{chef.speciality || chef.cuisines?.join(' · ')}</Text> : null}
                     <View style={styles.chefMeta}>
-                      {chef.rating ? <Rating rating={chef.rating} size={12} /> : <Text style={[type.caption, { color: colors.successStrong }]}>New</Text>}
-                      {chef.address?.city || chef.address?.area ? <Text style={type.caption}>  ·  {chef.address?.city || chef.address?.area}</Text> : null}
+                      {chef.rating ? <Rating rating={chef.rating} pill /> : <Text style={[type.caption, { color: colors.successStrong }]}>New</Text>}
+                      <Text style={[type.caption, { flexShrink: 1 }]} numberOfLines={1}>
+                        {[chef.distanceKm != null ? `${chef.distanceKm} km` : null, chef.address?.area || chef.address?.city].filter(Boolean).join(' · ')}
+                      </Text>
                     </View>
                   </View>
                   <View style={[styles.radio, selected && styles.radioSelected]}>
@@ -199,12 +201,13 @@ export default function SelectHomeChefScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.canvas },
   scroll: { padding: spacing.screen, paddingBottom: spacing.xxxl },
-  planCard: { backgroundColor: colors.primarySoft },
+  planCard: { backgroundColor: colors.inkSurface },
+  planName: { ...type.title, fontSize: 18, lineHeight: 24, color: colors.textOnInk, flex: 1 },
   planRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.xs },
   chefCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   chefCardSelected: { borderColor: colors.primary, borderWidth: 1.5, backgroundColor: colors.primarySoft },
   chefImage: { width: 56, height: 56, borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  chefMeta: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
+  chefMeta: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: 6 },
   radio: { width: 22, height: 22, borderRadius: 12, borderWidth: 2, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   radioSelected: { borderColor: colors.primary },
   radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: colors.primary },
