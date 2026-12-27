@@ -1,26 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  ActivityIndicator,
-  Platform,
-  Linking,
-} from 'react-native';
-import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRoute, RouteProp } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import api from '../services/api';
 import { RootStackParamList } from '../navigation/RootNavigator';
 import { extractCoordinates, getCurrentCoordinates } from '../utils/location';
 import { DeliveryMap } from '../components/common/DeliveryMap';
 import { DeliveryOtpCard } from '../components/DeliveryOtpCard';
+import { ACTIVE_STATUSES, CallButton, OrderProgressBar, OrderTimeline, RiderCard, getHeadline } from '../components/orders';
+import { Divider, ErrorState, PriceRow, ScreenHeader, SkeletonList, StatusBadge } from '../components/common';
 import { trackOrder, untrackOrder } from '../services/socket';
-import { colors, fonts } from '../theme';
+import { colors, formatPrice, radius, spacing, surfaces, type } from '../theme';
 
-type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type RouteType = RouteProp<RootStackParamList, 'OrderDetails'>;
 
 interface OrderDetails {
@@ -87,10 +79,7 @@ const PAYMENT_STATUS_LABEL: Record<string, string> = {
   refunded: 'Refunded',
 };
 
-const formatRupees = (n: number) => `₹${(Number(n) || 0).toFixed(2).replace(/\.00$/, '')}`;
-
 export default function OrderDetailsScreen() {
-  const navigation = useNavigation<NavigationProp>();
   const route = useRoute<RouteType>();
   const { orderId } = route.params;
 
@@ -202,64 +191,30 @@ export default function OrderDetailsScreen() {
     }
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'confirmed':
-      case 'preparing':
-        return colors.info;
-      case 'out_for_delivery':
-        return colors.primary;
-      case 'delivered':
-        return colors.success;
-      case 'cancelled':
-        return colors.danger;
-      default:
-        return colors.textTertiary;
-    }
-  };
-
-  const getStatusText = (status: string) => {
-    switch (status) {
-      case 'confirmed':
-        return 'Confirmed';
-      case 'preparing':
-        return 'Preparing';
-      case 'out_for_delivery':
-        return 'Out for Delivery';
-      case 'delivered':
-        return 'Delivered';
-      case 'cancelled':
-        return 'Cancelled';
-      default:
-        return status;
-    }
-  };
-
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
     return date.toLocaleDateString('en-IN', {
-      weekday: 'long',
+      weekday: 'short',
       day: 'numeric',
-      month: 'long',
+      month: 'short',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
     });
   };
 
-  if (loading) {
+  if (loading || !order) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={colors.primary} />
-      </View>
-    );
-  }
-
-  if (!order) {
-    return (
-      <View style={styles.errorContainer}>
-        <Text style={styles.errorText}>Order not found</Text>
-      </View>
+      <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+        <ScreenHeader title="Order details" />
+        <View style={[styles.body, styles.content]}>
+          {loading ? (
+            <SkeletonList count={4} />
+          ) : (
+            <ErrorState title="We couldn't load this order" onRetry={() => { setLoading(true); fetchOrderDetails(); }} />
+          )}
+        </View>
+      </SafeAreaView>
     );
   }
 
@@ -280,581 +235,153 @@ export default function OrderDetailsScreen() {
       ? 'to_customer'
       : 'to_restaurant';
 
-  const getLiveStageBanner = () => {
-    if (order.status === 'delivered' || deliveryStatus === 'delivered') {
-      return { icon: 'checkmark-circle', title: 'Order Delivered!', subtitle: 'Enjoy your meal from Dabba Nation', bg: colors.successSoft, color: colors.successStrong };
-    }
-    if (currentStage === 'to_customer') {
-      return {
-        icon: 'bicycle',
-        title: 'Order is on the way!',
-        subtitle: riderInfo?.name
-          ? `${riderInfo.name} has picked up your order and is riding to your location`
-          : 'Delivery partner has picked up your order and is riding to your location',
-        bg: colors.successSoft,
-        color: colors.successStrong,
-      };
-    }
-    if (deliveryStatus === 'arrived_at_restaurant') {
-      return {
-        icon: 'storefront',
-        title: 'Rider reached the kitchen',
-        subtitle: 'Waiting to pick up your freshly prepared order',
-        bg: colors.primarySoft,
-        color: colors.primaryInk,
-      };
-    }
-    if (riderInfo || deliveryStatus === 'assigned') {
-      return {
-        icon: 'bicycle',
-        title: 'Delivery Partner Assigned',
-        subtitle: `${riderInfo?.name || 'Rider'} is heading to the kitchen to pick up your order`,
-        bg: colors.infoSoft,
-        color: colors.infoStrong,
-      };
-    }
-    return {
-      icon: 'restaurant',
-      title: 'Kitchen is preparing your order',
-      subtitle: 'A delivery partner near the restaurant will be assigned shortly',
-      bg: colors.primarySoft,
-      color: colors.primaryInk,
-    };
-  };
-
-  const liveBanner = getLiveStageBanner();
   const itemTotal = order.totalAmount ?? (order as any).subtotal ?? (order as any).total ?? 0;
   const delivCharges = order.deliveryCharges ?? (order as any).deliveryFee ?? 0;
   const totalPaid = order.onlineAmountPaid ?? (order as any).total ?? itemTotal + delivCharges;
 
-  return (
-    <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Order Details</Text>
-        <View style={{ width: 24 }} />
-      </View>
+  const headline = getHeadline(order.status, deliveryStatus, riderInfo?.name);
+  const moving = ACTIVE_STATUSES.includes(order.status) && deliveryStatus !== 'delivered';
+  const history = (order as any).statusHistory;
+  const sellerName = order.sellerId?.shopName || order.sellerId?.businessName || order.sellerId?.name || 'Kitchen';
+  const paid = (receipt?.payment.status || order.paymentStatus) === 'paid';
+  const lines = receipt?.items || (order.items || []).map((item: any) => ({
+    name: item.name,
+    quantity: item.quantity,
+    lineTotal: (Number(item.sellingPrice ?? item.price) || 0) * (Number(item.quantity) || 0),
+  }));
+  const paymentText = receipt
+    ? `${receipt.payment.methodLabel || 'Payment'} · ${PAYMENT_STATUS_LABEL[receipt.payment.status] || receipt.payment.status}`
+    : order.paymentMethod === 'subscription' ? 'Paid from subscription balance'
+    : order.paymentMethod === 'cod' ? 'Cash on delivery'
+    : order.paymentMethod === 'wallet' ? 'Wallet'
+    : 'Online payment';
 
-      <ScrollView showsVerticalScrollIndicator={false}>
-        {/* Status Card */}
-        <View style={styles.statusCard}>
-          <View
-            style={[styles.statusBadge, { backgroundColor: getStatusColor(order.status) + '20' }]}
-          >
-            <Text style={[styles.statusText, { color: getStatusColor(order.status) }]}>
-              {getStatusText(order.status)}
-            </Text>
+  return (
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <ScreenHeader title="Order details" subtitle={`#${order.orderNumber}`} />
+
+      <ScrollView style={styles.body} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {/* ─── Status ─── */}
+        <View style={[styles.card, { gap: spacing.lg }]}>
+          <View style={styles.statusRow}>
+            <View style={{ flex: 1 }} accessibilityLiveRegion="polite">
+              <Text style={type.title} accessibilityRole="header">{headline.title}</Text>
+              <Text style={[type.small, { color: colors.textSecondary, marginTop: 2 }]}>{headline.text}</Text>
+            </View>
+            <StatusBadge status={order.status} />
           </View>
-          <Text style={styles.orderNumber}>#{order.orderNumber}</Text>
-          <Text style={styles.orderDate}>{formatDate(order.createdAt)}</Text>
+          {order.status !== 'cancelled' ? <OrderProgressBar status={order.status} deliveryStatus={deliveryStatus} history={history} /> : null}
+          <Text style={type.caption}>Placed {formatDate(order.createdAt)}</Text>
         </View>
 
-        {order.deliveryOtp ? (
-          <View style={{ paddingHorizontal: 16, marginTop: 12 }}>
-            <DeliveryOtpCard otp={order.deliveryOtp} active={['out_for_delivery', 'picked_up'].includes(order.status) || ['out_for_delivery', 'picked_up'].includes(deliveryStatus || '')} />
-          </View>
+        {moving ? (
+          <>
+            <DeliveryOtpCard otp={order.deliveryOtp} active={order.status === 'out_for_delivery' || deliveryStatus === 'picked_up'} />
+            {riderInfo ? <RiderCard rider={riderInfo} /> : null}
+            {/* The map falls back to a sample city without a pickup point, so only draw real ones */}
+            {resolvedPickupCoords ? (
+              <View style={styles.map}>
+                <DeliveryMap
+                  pickupCoords={resolvedPickupCoords}
+                  dropCoords={resolvedDropCoords}
+                  riderCoords={riderCoords}
+                  riderHeading={riderCoords?.heading}
+                  deliveryStage={currentStage}
+                  restaurantName={sellerName}
+                  dropLabel={order.deliveryAddress?.fullAddress || order.deliveryAddress?.street || order.deliveryAddress?.address || 'Your location'}
+                  height={240}
+                />
+              </View>
+            ) : null}
+            {locationPermissionDenied && !deliveryCoordinates ? (
+              <Text style={type.caption}>Location permission is off, so the map is using the saved delivery address only.</Text>
+            ) : null}
+            <View style={styles.card}>
+              <Text style={styles.cardTitle} accessibilityRole="header">Progress</Text>
+              <OrderTimeline status={order.status} deliveryStatus={deliveryStatus} history={history} />
+            </View>
+          </>
         ) : null}
 
-        {/* Map & Live Delivery Tracking (Moved near top like Blinkit!) */}
-        {order.status !== 'cancelled' && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Live Order Tracking</Text>
-
-            {/* Blinkit-style Live Stage Banner */}
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                backgroundColor: liveBanner.bg,
-                padding: 12,
-                borderRadius: 12,
-                marginBottom: 10,
-                gap: 10,
-              }}
-            >
-              <Ionicons name={liveBanner.icon as any} size={24} color={liveBanner.color} />
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 14, fontFamily: fonts.bold, color: liveBanner.color }}>
-                  {liveBanner.title}
-                </Text>
-                <Text style={{ fontSize: 12, color: liveBanner.color, opacity: 0.85, marginTop: 2 }}>
-                  {liveBanner.subtitle}
-                </Text>
-              </View>
+        {/* ─── Kitchen and items ─── */}
+        <View style={styles.card}>
+          <View style={styles.seller}>
+            <View style={styles.icon}>
+              <Ionicons name="storefront" size={20} color={colors.primary} />
             </View>
-
-            <View style={styles.mapContainer}>
-              <DeliveryMap
-                pickupCoords={resolvedPickupCoords}
-                dropCoords={resolvedDropCoords}
-                riderCoords={riderCoords}
-                riderHeading={riderCoords?.heading}
-                deliveryStage={currentStage}
-                restaurantName={order.sellerId?.shopName || order.sellerId?.businessName || 'Restaurant'}
-                dropLabel={
-                  order.deliveryAddress?.fullAddress ||
-                  order.deliveryAddress?.street ||
-                  order.deliveryAddress?.address ||
-                  'Your Location'
-                }
-                height={260}
-              />
+            <View style={{ flex: 1 }}>
+              <Text style={type.caption}>Ordered from</Text>
+              <Text style={type.subheading} numberOfLines={1}>{sellerName}</Text>
             </View>
-
-            {/* Rider Card if assigned */}
-            {riderInfo && (
-              <View style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                backgroundColor: colors.successSoft,
-                borderRadius: 12,
-                padding: 12,
-                marginTop: 10,
-                borderWidth: 1,
-                borderColor: colors.successSoft,
-                gap: 10,
-              }}>
-                <View style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 20,
-                  backgroundColor: colors.successSoft,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}>
-                  <Ionicons name="bicycle" size={20} color={colors.successStrong} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, fontFamily: fonts.bold, color: colors.successStrong }}>
-                    {riderInfo.name || 'Delivery Partner'}
-                  </Text>
-                  <Text style={{ fontSize: 12, color: colors.successStrong, marginTop: 1 }}>
-                    {riderInfo.vehicleType ? String(riderInfo.vehicleType).toUpperCase() : 'SCOOTER'}
-                    {riderInfo.vehicleNumber ? ` • ${riderInfo.vehicleNumber}` : ''}
-                    {' '}| Rating: {riderInfo.rating || '5.0'}
-                  </Text>
-                </View>
-                {riderInfo.phone ? (
-                  <TouchableOpacity
-                    style={{
-                      backgroundColor: colors.success,
-                      width: 36,
-                      height: 36,
-                      borderRadius: 18,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                    onPress={() => Linking.openURL(`tel:${riderInfo.phone}`)}
-                  >
-                    <Ionicons name="call" size={18} color={colors.white} />
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            )}
-
-            {locationPermissionDenied && !deliveryCoordinates && (
-              <Text style={styles.mapHint}>
-                Location permission is off, so the map is using the saved delivery address only.
-              </Text>
-            )}
+            {order.sellerId?.phone ? <CallButton phone={order.sellerId.phone} label={`Call ${sellerName}`} /> : null}
           </View>
-        )}
-
-        {/* Seller Info */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Order From</Text>
-          <View style={styles.sellerCard}>
-            <View style={styles.sellerIcon}>
-              <Ionicons name="restaurant" size={24} color={colors.primary} />
+          <Divider style={{ marginVertical: spacing.md }} />
+          {lines.map((item, index) => (
+            <View key={index} style={styles.line}>
+              <Text style={styles.qty}>{item.quantity} ×</Text>
+              <Text style={[type.small, { flex: 1 }]}>{item.name}</Text>
+              <Text style={[type.price, { fontSize: 14 }]}>{formatPrice(item.lineTotal)}</Text>
             </View>
-            <View style={styles.sellerInfo}>
-              <Text style={styles.sellerName}>{order.sellerId?.shopName || order.sellerId?.businessName || order.sellerId?.name}</Text>
-              <Text style={styles.sellerPhone}>{order.sellerId?.phone}</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.callBtn}
-              onPress={() => order.sellerId?.phone && Linking.openURL(`tel:${order.sellerId.phone}`)}
-            >
-              <Ionicons name="call" size={20} color={colors.primary} />
-            </TouchableOpacity>
-          </View>
+          ))}
         </View>
 
-        {/* Items */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Items Ordered</Text>
-          <View style={styles.itemsCard}>
-            {(receipt?.items || (order.items || []).map((item: any) => ({
-              name: item.name,
-              quantity: item.quantity,
-              lineTotal: (Number(item.sellingPrice ?? item.price) || 0) * (Number(item.quantity) || 0),
-            }))).map((item, index) => (
-              <View key={index} style={styles.itemRow}>
-                <View style={styles.itemInfo}>
-                  <Text style={styles.itemName}>{item.name}</Text>
-                  <Text style={styles.itemQty}>x{item.quantity}</Text>
-                </View>
-                <Text style={styles.itemPrice}>{formatRupees(item.lineTotal)}</Text>
-              </View>
-            ))}
-          </View>
-        </View>
-
-        {/* Payment Details */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Payment Details</Text>
-          <View style={styles.billCard}>
-            <View style={styles.billRow}>
-              <Text style={styles.billLabel}>Item Total</Text>
-              <Text style={styles.billValue}>{formatRupees(receipt ? receipt.summary.itemTotal : itemTotal)}</Text>
-            </View>
-            {receipt && receipt.summary.taxTotal > 0 && (
-              <View style={styles.billRow}>
-                <Text style={styles.billLabel}>GST</Text>
-                <Text style={styles.billValue}>{formatRupees(receipt.summary.taxTotal)}</Text>
-              </View>
-            )}
-            <View style={styles.billRow}>
-              <Text style={styles.billLabel}>Delivery Charges</Text>
-              <Text style={styles.billValue}>{formatRupees(receipt ? receipt.summary.deliveryFee : delivCharges)}</Text>
-            </View>
-
-            {order.subscriptionAmountUsed > 0 && (
-              <View style={[styles.billRow, styles.subscriptionRow]}>
-                <View>
-                  <Text style={styles.subscriptionLabel}>Subscription Balance Used</Text>
-                  <Text style={styles.daysDeducted}>
-                    {order.daysDeducted} days deducted from subscription
-                  </Text>
-                </View>
-                <Text style={styles.subscriptionValue}>- ₹{order.subscriptionAmountUsed}</Text>
-              </View>
-            )}
-
-            <View style={styles.divider} />
-
-            <View style={styles.billRow}>
-              <Text style={styles.totalLabel}>
-                {(receipt?.payment.status || order.paymentStatus) === 'paid' ? 'Total Paid' : 'Order Total'}
-              </Text>
-              <Text style={styles.totalValue}>{formatRupees(receipt ? receipt.summary.grandTotal : totalPaid)}</Text>
-            </View>
-
-            <View style={styles.paymentMethod}>
-              <Ionicons name="card" size={16} color={colors.textTertiary} />
-              <Text style={styles.paymentMethodText}>
-                {receipt
-                  ? `${receipt.payment.methodLabel || 'Payment'} · ${PAYMENT_STATUS_LABEL[receipt.payment.status] || receipt.payment.status}`
-                  : order.paymentMethod === 'subscription'
-                  ? 'Paid via Subscription Balance'
-                  : order.paymentMethod === 'cod'
-                  ? 'Cash on Delivery (COD)'
-                  : 'Online Payment'}
-                {receipt?.invoiceNumber ? `
-Invoice ${receipt.invoiceNumber}` : ''}
-              </Text>
+        {/* ─── Bill ─── */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle} accessibilityRole="header">Bill</Text>
+          <PriceRow label="Item total" value={formatPrice(receipt ? receipt.summary.itemTotal : itemTotal)} />
+          {receipt && receipt.summary.taxTotal > 0 ? <PriceRow label="GST" value={formatPrice(receipt.summary.taxTotal)} /> : null}
+          <PriceRow label="Delivery fee" value={formatPrice(receipt ? receipt.summary.deliveryFee : delivCharges)} />
+          {receipt && receipt.summary.discount > 0 ? <PriceRow label="Discount" value={`- ${formatPrice(receipt.summary.discount)}`} tone="success" /> : null}
+          <Divider style={{ marginVertical: spacing.sm }} />
+          <PriceRow label={paid ? 'Total paid' : 'Order total'} value={formatPrice(receipt ? receipt.summary.grandTotal : totalPaid)} emphasis />
+          {order.subscriptionAmountUsed > 0 ? (
+            <PriceRow
+              label="From your subscription"
+              hint={order.daysDeducted ? `${order.daysDeducted} ${order.daysDeducted === 1 ? 'day' : 'days'} deducted` : undefined}
+              value={formatPrice(order.subscriptionAmountUsed)}
+              tone="success"
+            />
+          ) : null}
+          <View style={styles.payment}>
+            <Ionicons name="card-outline" size={16} color={colors.textSecondary} />
+            <View style={{ flex: 1 }}>
+              <Text style={type.label}>{paymentText}</Text>
+              {receipt?.invoiceNumber ? <Text style={type.caption}>Invoice {receipt.invoiceNumber}</Text> : null}
             </View>
           </View>
         </View>
 
-        {/* Delivery Address */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Delivery Address</Text>
-          <View style={styles.addressCard}>
+        {/* ─── Address ─── */}
+        <View style={[styles.card, styles.seller]}>
+          <View style={styles.icon}>
             <Ionicons name="location" size={20} color={colors.primary} />
-            <View style={styles.addressInfo}>
-              <Text style={styles.addressText}>
-                {order.deliveryAddress?.fullAddress || order.deliveryAddress?.street || order.deliveryAddress?.address || 'Delivery Address'}
-              </Text>
-              <Text style={styles.addressCity}>
-                {[order.deliveryAddress?.city, (order.deliveryAddress as any)?.state, order.deliveryAddress?.pincode].filter(Boolean).join(', ')}
-              </Text>
-            </View>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={type.caption}>Delivering to</Text>
+            <Text style={type.subheading}>
+              {order.deliveryAddress?.fullAddress || order.deliveryAddress?.street || order.deliveryAddress?.address || 'Delivery address'}
+            </Text>
+            <Text style={type.caption}>
+              {[order.deliveryAddress?.city, (order.deliveryAddress as any)?.state, order.deliveryAddress?.pincode].filter(Boolean).join(', ')}
+            </Text>
           </View>
         </View>
-
-        <View style={{ height: 40 }} />
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.canvas,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.canvas,
-  },
-  errorContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.inputFill,
-  },
-  errorText: {
-    fontSize: 16, fontFamily: fonts.regular,
-    color: colors.textTertiary,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 60,
-    paddingBottom: 16,
-    backgroundColor: colors.surface,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontFamily: fonts.displayBold,
-    color: colors.text,
-  },
-  statusCard: {
-    backgroundColor: colors.surface,
-    padding: 20,
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  statusBadge: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    marginBottom: 12,
-  },
-  statusText: {
-    fontSize: 14,
-    fontFamily: fonts.bold,
-  },
-  orderNumber: {
-    fontSize: 20,
-    fontFamily: fonts.bold,
-    color: colors.text,
-    marginBottom: 4,
-  },
-  orderDate: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textTertiary,
-  },
-  section: {
-    backgroundColor: colors.surface,
-    padding: 16,
-    marginBottom: 12,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontFamily: fonts.semiBold,
-    color: colors.textTertiary,
-    marginBottom: 12,
-    textTransform: 'uppercase',
-  },
-  sellerCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  sellerIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.primarySoft,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  sellerInfo: {
-    flex: 1,
-  },
-  sellerName: {
-    fontSize: 16,
-    fontFamily: fonts.semiBold,
-    color: colors.text,
-  },
-  sellerPhone: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textTertiary,
-    marginTop: 2,
-  },
-  callBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.primarySoft,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  itemsCard: {
-    backgroundColor: colors.inputFill,
-    borderRadius: 12,
-    padding: 12,
-  },
-  itemRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  itemInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  itemName: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.text,
-  },
-  itemQty: {
-    fontSize: 13, fontFamily: fonts.regular,
-    color: colors.textTertiary,
-    marginLeft: 8,
-  },
-  itemPrice: {
-    fontSize: 14,
-    fontFamily: fonts.medium,
-    color: colors.text,
-  },
-  billCard: {
-    backgroundColor: colors.inputFill,
-    borderRadius: 12,
-    padding: 16,
-  },
-  billRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 12,
-  },
-  billLabel: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-  },
-  billValue: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.text,
-  },
-  subscriptionRow: {
-    backgroundColor: colors.primarySoft,
-    marginHorizontal: -16,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    marginBottom: 12,
-  },
-  subscriptionLabel: {
-    fontSize: 14,
-    color: colors.primary,
-    fontFamily: fonts.medium,
-  },
-  daysDeducted: {
-    fontSize: 12, fontFamily: fonts.regular,
-    color: colors.primary,
-    marginTop: 2,
-  },
-  subscriptionValue: {
-    fontSize: 14,
-    fontFamily: fonts.semiBold,
-    color: colors.primary,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginBottom: 12,
-  },
-  totalLabel: {
-    fontSize: 16,
-    fontFamily: fonts.bold,
-    color: colors.text,
-  },
-  totalValue: {
-    fontSize: 18,
-    fontFamily: fonts.bold,
-    color: colors.text,
-  },
-  paymentMethod: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  paymentMethodText: {
-    fontSize: 12, fontFamily: fonts.regular,
-    color: colors.textTertiary,
-    marginLeft: 6,
-  },
-  addressCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    backgroundColor: colors.inputFill,
-    borderRadius: 12,
-    padding: 16,
-  },
-  addressInfo: {
-    flex: 1,
-    marginLeft: 12,
-  },
-  addressText: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.text,
-    lineHeight: 20,
-  },
-  addressCity: {
-    fontSize: 13, fontFamily: fonts.regular,
-    color: colors.textTertiary,
-    marginTop: 4,
-  },
-  mapContainer: {
-    height: 250,
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: colors.inputFill,
-  },
-  map: {
-    flex: 1,
-  },
-  webMapWrapper: {
-    flex: 1,
-    backgroundColor: colors.surface,
-  },
-  webMapButton: {
-    position: 'absolute',
-    right: 12,
-    bottom: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.96)',
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  webMapButtonText: {
-    fontSize: 12,
-    fontFamily: fonts.semiBold,
-    color: colors.primary,
-  },
-  mapHint: {
-    fontSize: 12, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-    marginTop: 8,
-    lineHeight: 18,
-  },
-  markerContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mapFallback: {
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.inputFill,
-  },
-  mapFallbackText: {
-    marginTop: 8,
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-  },
+  container: { flex: 1, backgroundColor: colors.surface },
+  body: { flex: 1, backgroundColor: colors.canvas },
+  content: { padding: spacing.screen, paddingBottom: spacing.xxxl, gap: spacing.lg },
+  card: { ...surfaces.card, padding: spacing.lg },
+  cardTitle: { ...type.title, fontSize: 18, lineHeight: 24, marginBottom: spacing.md },
+  statusRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+  map: { borderRadius: radius.lg, overflow: 'hidden' },
+  seller: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  icon: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  line: { flexDirection: 'row', gap: spacing.sm, paddingVertical: 5 },
+  qty: { ...type.small, color: colors.textSecondary, minWidth: 28 },
+  payment: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.inputFill, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.md },
 });
