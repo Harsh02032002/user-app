@@ -126,7 +126,7 @@ export default function AddAddressScreen() {
           <View style={{ padding: spacing.screen }}><SkeletonList count={2} imageSize={36} /></View>
         ) : (
           <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            <Text style={[type.overline, styles.label]}>Save as</Text>
+            <Text style={[type.title, styles.label]} accessibilityRole="header">Save as</Text>
             <View style={styles.labels}>
               {LABELS.map((l) => {
                 const active = label === l.key;
@@ -161,13 +161,15 @@ export default function AddAddressScreen() {
             <Card style={styles.defaultRow}>
               <View style={{ flex: 1 }}>
                 <Text style={type.subheading}>Set as default address</Text>
-                <Text style={type.caption}>Use this address first at checkout</Text>
+                <Text style={type.caption}>Listed first at checkout</Text>
               </View>
               <Switch
                 value={isDefault}
                 onValueChange={setIsDefault}
-                trackColor={{ false: colors.border, true: colors.primaryBorder }}
-                thumbColor={isDefault ? colors.primary : colors.surface}
+                trackColor={{ false: colors.muted, true: colors.success }}
+                thumbColor={colors.white}
+                ios_backgroundColor={colors.muted}
+                {...(Platform.OS === 'web' ? { activeThumbColor: colors.white } : null)}
                 accessibilityLabel="Set as default address"
               />
             </Card>
@@ -184,9 +186,9 @@ export default function AddAddressScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.canvas },
   scroll: { padding: spacing.screen, paddingBottom: spacing.xxl },
-  label: { marginLeft: spacing.xs, marginBottom: spacing.sm },
+  label: { fontSize: 18, lineHeight: 24, marginBottom: spacing.md },
   labels: { flexDirection: 'row', gap: spacing.sm },
-  labelChip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: spacing.lg, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  labelChip: { flex: 1, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, height: 44, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   labelChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   row: { flexDirection: 'row', gap: spacing.md },
   defaultRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.md },
