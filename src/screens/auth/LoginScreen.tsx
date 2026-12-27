@@ -108,6 +108,9 @@ export default function LoginScreen() {
         text1: 'OTP Verification Failed',
         text2: error.message || 'Invalid or expired OTP',
       });
+      // Same recovery as OtpScreen: clear the wrong code and start over from the first box
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      otpRefs.current[0]?.focus();
     } finally {
       setLoading(false);
     }
@@ -259,6 +262,7 @@ export default function LoginScreen() {
                 style={[styles.otpBox, !!digit && styles.otpBoxFilled]}
                 keyboardType="number-pad"
                 textContentType="oneTimeCode"
+                autoComplete={index === 0 ? 'sms-otp' : 'off'}
                 maxLength={index === 0 ? OTP_LENGTH : 1}
                 value={digit}
                 onChangeText={(v) => handleDigitChange(v, index)}
