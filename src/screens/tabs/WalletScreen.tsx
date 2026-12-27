@@ -15,9 +15,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import api from '../../services/api';
-import { BottomSheet, Button, Card, Chip, Divider, EmptyState, ErrorState, ScreenHeader, Skeleton, SkeletonList } from '../../components/common';
-import { TAB_BAR_HEIGHT } from '../../components/common/MobileNavBar';
-import { colors, formatPrice, radius, spacing, type, fonts } from '../../theme';
+import { BottomSheet, Button, Card, Chip, Divider, EmptyState, ErrorState, ScreenHeader, SegmentedControl, Skeleton, SkeletonList } from '../../components/common';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useBottomBarClearance } from '../../components/common/FloatingCartBar';
+import { colors, elevation, formatPrice, gradients, radius, spacing, type, fonts } from '../../theme';
 import RazorpayCheckout, { isRazorpayAvailable } from '../../utils/razorpay';
 
 interface Transaction {
@@ -50,6 +51,8 @@ export function WalletScreen() {
   const [error, setError] = useState<string | null>(null);
   const [topupModalVisible, setTopupModalVisible] = useState(false);
   const [topupAmount, setTopupAmount] = useState('');
+  const [filter, setFilter] = useState<'all' | 'credit' | 'debit'>('all');
+  const bottomClearance = useBottomBarClearance();
   const [razorpayModal, setRazorpayModal] = useState(false);
   const [razorpayHtml, setRazorpayHtml] = useState('');
   const [pendingTopupAmount, setPendingTopupAmount] = useState<number | null>(null);
@@ -191,6 +194,7 @@ export function WalletScreen() {
     );
   }
 
+  const transactions = (wallet?.transactions || []).filter((t) => filter === 'all' || t.type === filter);
   const parsedAmount = parseInt(topupAmount, 10);
   const amountError = topupAmount && (!parsedAmount || parsedAmount < 10) ? 'Minimum top-up is ₹10' : undefined;
 
@@ -200,10 +204,10 @@ export function WalletScreen() {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[styles.scroll, { paddingBottom: bottomClearance }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} tintColor={colors.primary} />}
       >
-        <View style={styles.balanceCard}>
+        <LinearGradient colors={[...gradients.primary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.balanceCard}>
           <View style={styles.balanceTop}>
             <View>
               <Text style={[type.overline, { color: 'rgba(255,255,255,0.85)' }]}>Available balance</Text>
@@ -217,9 +221,9 @@ export function WalletScreen() {
             <Ionicons name="add" size={18} color={colors.primary} />
             <Text style={[type.subheading, { color: colors.primary }]}>Add money</Text>
           </TouchableOpacity>
-        </View>
+        </LinearGradient>
 
-        <Text style={[type.overline, styles.label]}>Quick add</Text>
+        <Text style={[type.title, styles.label]} accessibilityRole="header">Quick add</Text>
         <View style={styles.quickRow}>
           {[100, 200, 500, 1000].map((amount) => (
             <TouchableOpacity
@@ -237,16 +241,33 @@ export function WalletScreen() {
           ))}
         </View>
 
-        <Text style={[type.overline, styles.label]}>Transactions</Text>
+        <Text style={[type.title, styles.label]} accessibilityRole="header">Transactions</Text>
+        {wallet?.transactions.length ? (
+          <SegmentedControl
+            options={[
+              { key: 'all', label: 'All' },
+              { key: 'credit', label: 'Money in' },
+              { key: 'debit', label: 'Money out' },
+            ]}
+            value={filter}
+            onChange={setFilter}
+            style={{ marginBottom: spacing.md }}
+          />
+        ) : null}
         {error && !wallet?.transactions.length ? (
           <ErrorState message={error} onRetry={onRefresh} />
-        ) : wallet?.transactions.length === 0 ? (
+        ) : transactions.length === 0 ? (
           <Card variant="outlined">
-            <EmptyState icon="receipt-outline" title="No transactions yet" subtitle="Top-ups, payments, refunds and cashback will appear here." style={{ paddingVertical: spacing.xl }} />
+            <EmptyState
+              icon="receipt-outline"
+              title={filter === 'all' ? 'No transactions yet' : filter === 'credit' ? 'No money in yet' : 'No money out yet'}
+              subtitle="Top-ups, payments, refunds and cashback will appear here."
+              style={{ paddingVertical: spacing.xl }}
+            />
           </Card>
         ) : (
           <Card padded={false}>
-            {wallet?.transactions.map((transaction, index) => {
+            {transactions.map((transaction, index) => {
               const credit = transaction.type === 'credit';
               return (
                 <View key={transaction._id || index}>
@@ -307,13 +328,13 @@ export function WalletScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.canvas },
-  scroll: { padding: spacing.screen, paddingBottom: TAB_BAR_HEIGHT + spacing.xxxl },
-  balanceCard: { borderRadius: radius.lg, padding: spacing.xl, backgroundColor: colors.primary },
+  scroll: { padding: spacing.screen},
+  balanceCard: { borderRadius: radius.xl, padding: spacing.xl, ...elevation.brand },
   balanceTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  balanceAmount: { ...type.display, fontSize: 32, lineHeight: 40, color: colors.textInverse, marginTop: spacing.xs, fontVariant: ['tabular-nums'] },
+  balanceAmount: { ...type.price, fontFamily: fonts.heavy, fontSize: 32, lineHeight: 40, color: colors.textInverse, marginTop: spacing.xs, fontVariant: ['tabular-nums'] },
   walletIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   addMoney: { marginTop: spacing.lg, height: 44, borderRadius: radius.md, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
-  label: { marginTop: spacing.xxl, marginBottom: spacing.sm, marginLeft: spacing.xs },
+  label: { fontSize: 18, lineHeight: 24, marginTop: spacing.xxl, marginBottom: spacing.md },
   quickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   quickChip: { flexGrow: 1, minWidth: 72, height: 44, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   txRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg },
