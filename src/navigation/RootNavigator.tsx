@@ -75,7 +75,7 @@ export type RootStackParamList = {
   Subscriptions: undefined;
   SubscriptionItems: { subscriptionId?: string } | undefined;
   StaticPage: { type: 'about' | 'help' | 'privacy' | 'terms' | 'contact' | 'refund' };
-  AllMenus: undefined;
+  AllMenus: { category?: string } | undefined;
   AllPlans: undefined;
   Settings: undefined;
   EditProfile: undefined;
