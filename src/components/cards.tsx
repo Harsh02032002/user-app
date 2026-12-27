@@ -7,7 +7,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { getImageUrl } from '../config/api';
-import { colors, elevation, fonts, formatPrice, gradients, radius, spacing, type } from '../theme';
+import { colors, elevation, fonts, formatPrice, radius, spacing, type } from '../theme';
 import { AddToCartButton, Badge, Rating, VegIndicator } from './common';
 
 const isHomeChef = (t?: string) => t === 'home_chef' || t === 'home-chef';
@@ -60,17 +60,20 @@ export const SellerCard: React.FC<{
 }> = ({ seller, onPress, width, style }) => {
   const cover = getImageUrl(seller.coverImage || seller.image);
   const logo = getImageUrl(seller.logo);
-  const meta = [
-    seller.distanceKm != null ? `${seller.distanceKm} km` : null,
-    seller.address?.city || seller.address?.area || null,
-  ].filter(Boolean).join(' · ');
+  // Distance already sits on the cover, so this line only names the place
+  const meta = [seller.address?.area, seller.address?.city].filter(Boolean).join(', ');
   return (
     <TouchableOpacity
       style={[styles.sellerCard, width ? { width } : null, style]}
       activeOpacity={0.92}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${seller.businessName}, ${isHomeChef(seller.type) ? 'Home Chef' : 'Restaurant'}`}
+      accessibilityLabel={[
+        seller.businessName,
+        isHomeChef(seller.type) ? 'Home Chef' : 'Restaurant',
+        seller.rating ? `rated ${Number(seller.rating).toFixed(1)}` : 'new',
+        seller.distanceKm != null ? `${seller.distanceKm} kilometres away` : null,
+      ].filter(Boolean).join(', ')}
     >
       <View style={styles.sellerCover}>
         <SmartImage uri={cover} icon="restaurant-outline" style={StyleSheet.absoluteFill} />
@@ -161,27 +164,41 @@ export const FoodCard: React.FC<{
   const img = getImageUrl(item.image);
   const sellerName = typeof item.sellerId === 'object' ? item.sellerId?.businessName : undefined;
   const unavailable = item.isAvailable === false;
+  // ADD is a sibling of the pressable areas, not a child: a pressable parent would hide it from screen readers
   return (
-    <TouchableOpacity
-      style={[styles.foodCard, width ? { width } : null, style]}
-      activeOpacity={0.9}
-      onPress={onPress}
-      disabled={!onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${item.name}, ${formatPrice(final)}`}
-    >
-      <View style={styles.foodImage}>
-        <SmartImage uri={img} icon="fast-food-outline" style={StyleSheet.absoluteFill} />
-        {discountPercent > 0 ? <Badge text={`${discountPercent}% OFF`} variant="success" style={styles.discountBadge} /> : null}
-      </View>
-      <View style={styles.foodBody}>
-        <View style={styles.foodTitleRow}>
-          <VegIndicator isVeg={!!item.isVeg} size={12} />
-          <Text style={[type.subheading, { flex: 1 }]} numberOfLines={1}>{item.name}</Text>
+    <View style={[styles.foodCard, width ? { width } : null, style]}>
+      <TouchableOpacity activeOpacity={0.9} onPress={onPress} disabled={!onPress} accessible={false} importantForAccessibility="no">
+        <View style={[styles.foodImage, unavailable && { opacity: 0.5 }]}>
+          <SmartImage uri={img} icon="fast-food-outline" style={StyleSheet.absoluteFill} />
+          {discountPercent > 0 ? (
+            <View style={styles.discountBadge}>
+              <Text style={styles.discountBadgeText}>{discountPercent}% OFF</Text>
+            </View>
+          ) : null}
         </View>
+      </TouchableOpacity>
+      <View style={styles.foodActionRow} pointerEvents="box-none">
+        <View style={styles.foodTags} pointerEvents="none">
+          <VegIndicator isVeg={!!item.isVeg} size={14} />
+          {item.rating ? <Rating rating={item.rating} pill /> : null}
+        </View>
+        <AddToCartButton quantity={quantity} onAdd={onAdd} onIncrement={onIncrement} onDecrement={onDecrement} disabled={unavailable} />
+      </View>
+      <TouchableOpacity
+        style={styles.foodBody}
+        activeOpacity={0.7}
+        onPress={onPress}
+        disabled={!onPress}
+        accessibilityRole="button"
+        accessibilityLabel={[item.name, formatPrice(final), item.isVeg ? 'vegetarian' : 'non-vegetarian', showSeller && sellerName ? `from ${sellerName}` : null].filter(Boolean).join(', ')}
+      >
+        <Text style={type.subheading} numberOfLines={1}>{item.name}</Text>
         {showSeller && sellerName ? <Text style={type.caption} numberOfLines={1}>{sellerName}</Text> : null}
-        <View style={styles.foodMeta}>
-          {item.rating ? <Rating rating={item.rating} size={12} /> : null}
+        <View style={styles.foodFooter}>
+          <View style={styles.foodPrice}>
+            <Text style={type.price}>{formatPrice(final)}</Text>
+            {strike ? <Text style={styles.strike}>{formatPrice(strike)}</Text> : null}
+          </View>
           {item.preparationTime ? (
             <View style={styles.inlineMeta}>
               <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
@@ -189,15 +206,8 @@ export const FoodCard: React.FC<{
             </View>
           ) : null}
         </View>
-        <View style={styles.foodFooter}>
-          <View>
-            <Text style={type.price}>{formatPrice(final)}</Text>
-            {strike ? <Text style={styles.strike}>{formatPrice(strike)}</Text> : null}
-          </View>
-          <AddToCartButton quantity={quantity} onAdd={onAdd} onIncrement={onIncrement} onDecrement={onDecrement} disabled={unavailable} />
-        </View>
-      </View>
-    </TouchableOpacity>
+      </TouchableOpacity>
+    </View>
   );
 };
 
@@ -208,15 +218,17 @@ export const FoodRow: React.FC<{
   onAdd: () => void;
   onIncrement: () => void;
   onDecrement: () => void;
+  /** Makes the text and photo open the dish's kitchen; ADD stays its own control */
+  onPress?: () => void;
   right?: React.ReactNode;
-}> = ({ item, quantity, onAdd, onIncrement, onDecrement, right }) => {
+}> = ({ item, quantity, onAdd, onIncrement, onDecrement, onPress, right }) => {
   const { final, strike, discountPercent } = getFoodPricing(item);
   const img = getImageUrl(item.image);
   const unavailable = item.isAvailable === false;
   const isBestseller = (item.rating ?? 0) >= 4.5;
   return (
     <View style={[styles.foodRow, unavailable && { opacity: 0.55 }]}>
-      <View style={{ flex: 1, paddingRight: spacing.md }}>
+      <TouchableOpacity style={{ flex: 1, paddingRight: spacing.md }} activeOpacity={0.7} onPress={onPress} disabled={!onPress}>
         <View style={styles.rowTagLine}>
           <VegIndicator isVeg={!!item.isVeg} size={14} />
           {isBestseller ? (
@@ -247,11 +259,11 @@ export const FoodRow: React.FC<{
         </View>
         {item.description ? <Text style={[type.caption, { marginTop: 6, lineHeight: 17 }]} numberOfLines={2}>{item.description}</Text> : null}
         {right}
-      </View>
+      </TouchableOpacity>
       <View style={styles.rowImageCol}>
-        <View style={styles.rowImage}>
+        <TouchableOpacity style={styles.rowImage} activeOpacity={0.9} onPress={onPress} disabled={!onPress} accessible={false} importantForAccessibility="no">
           <SmartImage uri={img} icon="fast-food-outline" style={StyleSheet.absoluteFill} />
-        </View>
+        </TouchableOpacity>
         <View style={styles.rowAdd}>
           <AddToCartButton quantity={quantity} onAdd={onAdd} onIncrement={onIncrement} onDecrement={onDecrement} disabled={unavailable} />
         </View>
@@ -377,12 +389,30 @@ const styles = StyleSheet.create({
     ...elevation.card,
   },
   foodImage: { aspectRatio: 4 / 3, backgroundColor: colors.surfaceMuted },
-  discountBadge: { position: 'absolute', top: spacing.sm, left: spacing.sm },
-  foodBody: { padding: spacing.md, gap: 4 },
-  foodTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  foodMeta: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 16 },
+  discountBadge: {
+    position: 'absolute',
+    top: spacing.sm,
+    left: 0,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderTopRightRadius: radius.xs,
+    borderBottomRightRadius: radius.xs,
+  },
+  discountBadgeText: { fontFamily: fonts.bold, fontSize: 11, lineHeight: 14, color: colors.white },
+  foodActionRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    marginTop: -12,
+    paddingHorizontal: spacing.sm,
+    zIndex: 1,
+  },
+  foodTags: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  foodBody: { paddingHorizontal: spacing.sm + 1, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: 2 },
+  foodPrice: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
   inlineMeta: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  foodFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },
+  foodFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
   strike: { ...type.caption, color: colors.textTertiary, textDecorationLine: 'line-through' },
 
   foodRow: { flexDirection: 'row', paddingVertical: spacing.lg + 2 },
