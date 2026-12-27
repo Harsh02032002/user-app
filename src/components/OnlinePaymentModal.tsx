@@ -122,7 +122,7 @@ const styles = StyleSheet.create({
     ...elevation.brand,
   },
   amountLabel: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1, color: 'rgba(255,255,255,0.85)' },
-  amount: { ...type.display, color: colors.white, fontVariant: ['tabular-nums'], marginTop: 4 },
+  amount: { ...type.price, fontFamily: fonts.heavy, fontSize: 30, lineHeight: 36, color: colors.white, marginTop: 4 },
   steps: { gap: spacing.sm, marginBottom: spacing.lg },
   step: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   stepDot: { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
