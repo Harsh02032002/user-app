@@ -125,7 +125,7 @@ export default function SubscriptionsScreen() {
         <LinearGradient colors={[...gradients.primary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.balanceCard}>
           <Text style={[type.overline, { color: 'rgba(255,255,255,0.85)' }]}>Total plan balance</Text>
           <Text style={styles.balanceAmount}>{formatPrice(totalBalance)}</Text>
-          <Text style={[type.caption, { color: 'rgba(255,255,255,0.85)' }]}>Used automatically when you order from your home chef</Text>
+          <Text style={[type.caption, { color: 'rgba(255,255,255,0.85)' }]}>Choose it at checkout when you order from your home chef</Text>
         </LinearGradient>
 
         {subscriptions.length === 0 ? (
