@@ -27,6 +27,12 @@ import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, elevation, formatPrice, gradients, orderStatusColors, radius, sizes, spacing, type, fonts } from '../../theme';
 
+const triggerSelectionHaptic = () => {
+  if (Platform.OS !== 'web') {
+    Haptics.selectionAsync().catch(() => {});
+  }
+};
+
 const triggerTapHaptic = () => {
   if (Platform.OS !== 'web') {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -58,18 +64,18 @@ export const Skeleton: React.FC<{ width?: ViewStyle['width']; height?: number; r
   radius: r = radius.sm,
   style,
 }) => {
-  const opacity = useRef(new Animated.Value(0.5)).current;
+  const opacity = useRef(new Animated.Value(0.4)).current;
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(opacity, { toValue: 1, duration: 700, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.5, duration: 700, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.8, duration: 700, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.4, duration: 700, useNativeDriver: true }),
       ]),
     );
     loop.start();
     return () => loop.stop();
   }, [opacity]);
-  return <Animated.View style={[{ width, height, borderRadius: r, backgroundColor: colors.surfaceMuted, opacity }, style]} />;
+  return <Animated.View style={[{ width, height, borderRadius: r, backgroundColor: colors.muted, opacity }, style]} />;
 };
 
 /** Generic list skeleton: image block + two text lines */
@@ -378,10 +384,18 @@ export const Chip: React.FC<{
   style?: StyleProp<ViewStyle>;
 }> = ({ label, selected, onPress, icon, count, style }) => (
   <TouchableOpacity
-    onPress={onPress}
+    onPress={
+      onPress
+        ? () => {
+            triggerSelectionHaptic();
+            onPress();
+          }
+        : undefined
+    }
     activeOpacity={0.8}
     accessibilityRole="button"
     accessibilityState={{ selected: !!selected }}
+    hitSlop={{ top: 4, bottom: 4 }}
     style={[styles.chip, selected && styles.chipSelected, style]}
   >
     {icon ? <Ionicons name={icon} size={14} color={selected ? colors.textInverse : colors.textSecondary} /> : null}
@@ -406,7 +420,7 @@ export const SegmentedControl = <K extends string>({
   onChange,
   style,
 }: {
-  options: { key: K; label: string }[];
+  options: { key: K; label: string; icon?: IconName }[];
   value: K;
   onChange: (key: K) => void;
   style?: StyleProp<ViewStyle>;
@@ -417,12 +431,16 @@ export const SegmentedControl = <K extends string>({
       return (
         <TouchableOpacity
           key={o.key}
-          onPress={() => onChange(o.key)}
+          onPress={() => {
+            if (!active) triggerSelectionHaptic();
+            onChange(o.key);
+          }}
           activeOpacity={0.8}
           accessibilityRole="tab"
           accessibilityState={{ selected: active }}
           style={[styles.segment, active && styles.segmentActive]}
         >
+          {o.icon ? <Ionicons name={o.icon} size={15} color={active ? colors.primary : colors.textSecondary} /> : null}
           <Text style={[styles.segmentText, active && styles.segmentTextActive]} numberOfLines={1}>{o.label}</Text>
         </TouchableOpacity>
       );
@@ -719,7 +737,7 @@ export const AddToCartButton: React.FC<{
       accessibilityLabel={disabled ? 'Unavailable' : 'Add to cart'}
     >
       <Text style={[styles.addButtonText, disabled && { color: colors.textTertiary }]}>{disabled ? 'UNAVAILABLE' : 'ADD'}</Text>
-      {!disabled ? <Ionicons name="add" size={14} color={colors.primary} style={{ marginTop: -1 }} /> : null}
+      {!disabled ? <Ionicons name="add" size={14} color={colors.primary} /> : null}
     </TouchableOpacity>
   );
 
@@ -790,12 +808,13 @@ const styles = StyleSheet.create({
   buttonGradientWrap: {
     paddingHorizontal: 0,
     borderWidth: 0,
-    overflow: 'hidden',
+    // No overflow: 'hidden' here, iOS would clip the brand shadow; the gradient rounds itself
     ...elevation.brand,
   },
   buttonGradientInner: {
     flex: 1,
     alignSelf: 'stretch',
+    borderRadius: radius.md + 2,
     paddingHorizontal: spacing.xl,
     flexDirection: 'row',
     alignItems: 'center',
@@ -865,8 +884,8 @@ const styles = StyleSheet.create({
   chipCountText: { fontSize: 11, fontFamily: fonts.bold, color: colors.textSecondary },
 
   segmented: { flexDirection: 'row', backgroundColor: colors.surfaceMuted, borderRadius: radius.md, padding: 4 },
-  segment: { flex: 1, height: 36, borderRadius: radius.sm + 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.sm },
-  segmentActive: { backgroundColor: colors.surface, ...elevation.card },
+  segment: { flex: 1, height: 38, borderRadius: radius.sm + 1, flexDirection: 'row', gap: 5, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs },
+  segmentActive: { backgroundColor: colors.surfaceRaised, ...elevation.card },
   segmentText: { ...type.label, color: colors.textSecondary },
   segmentTextActive: { color: colors.text },
 
@@ -913,12 +932,12 @@ const styles = StyleSheet.create({
     height: 36, minWidth: 96, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     borderRadius: radius.sm + 2, backgroundColor: colors.primary, paddingHorizontal: 4, ...elevation.card,
   },
-  stepperSm: { height: 34, minWidth: 92 },
+  stepperSm: { height: 34, minWidth: 86 },
   stepperBtn: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
   stepperValue: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 18, color: colors.white, minWidth: 22, textAlign: 'center', fontVariant: ['tabular-nums'] },
 
   addButton: {
-    height: 34, minWidth: 92, paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2,
+    height: 34, minWidth: 86, paddingHorizontal: spacing.sm + 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2,
     borderRadius: radius.sm + 2, borderWidth: 1.5, borderColor: colors.primary, backgroundColor: colors.surfaceRaised, ...elevation.card,
   },
   addButtonDisabled: { borderColor: colors.border, backgroundColor: colors.surfaceMuted },
