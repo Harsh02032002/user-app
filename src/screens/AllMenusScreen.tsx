@@ -1,26 +1,35 @@
-import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, FlatList, TextInput, TouchableOpacity, useWindowDimensions } from 'react-native';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { View, Text, StyleSheet, FlatList, Platform, Switch, TextInput, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '../services/api';
 import { LOCATION_COORDS_KEY, LOCATION_NAME_KEY } from '../utils/location';
 import { useCart } from '../context/CartContext';
-import { EmptyState, ErrorState, ScreenHeader, Skeleton } from '../components/common';
+import { Chip, ChipRow, EmptyState, ErrorState, ScreenHeader, Skeleton, VegIndicator } from '../components/common';
+import { useBottomBarClearance } from '../components/common/FloatingCartBar';
 import { FoodCard } from '../components/cards';
-import { colors, radius, spacing, fonts } from '../theme';
+import { RootStackParamList } from '../navigation/RootNavigator';
+import { colors, radius, spacing, fonts, type } from '../theme';
 import { SERVICE_RADIUS_KM } from '../config/serviceArea';
 
 export default function AllMenusScreen() {
   const navigation = useNavigation<any>();
+  const route = useRoute<RouteProp<RootStackParamList, 'AllMenus'>>();
+  const bottomClearance = useBottomBarClearance(false);
   const { width } = useWindowDimensions();
   const { addToCart, getItemQuantity, updateQuantity } = useCart();
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [vegOnly, setVegOnly] = useState(false);
+  const [category, setCategory] = useState<string | null>(route.params?.category || null);
+  // Every category seen so far: a filtered response only contains the selected one
+  const [categories, setCategories] = useState<string[]>(route.params?.category ? [route.params.category] : []);
+  const requestId = useRef(0);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
@@ -44,7 +53,19 @@ export default function AllMenusScreen() {
   useEffect(() => {
     if (!locationReady) return;
     fetchItems();
-  }, [debouncedSearch, userLocation, locationReady]);
+  }, [debouncedSearch, userLocation, locationReady, vegOnly, category]);
+
+  // Opened on one category from Home: load the others once so their chips are there to switch to
+  useEffect(() => {
+    if (!route.params?.category || !userLocation) return;
+    api.user
+      .getMenuItems({ lat: userLocation.lat, lng: userLocation.lng, ...(locationName ? { city: locationName } : {}) })
+      .then((res) => addCategories(res.products || []))
+      .catch((e: any) => console.log('Categories error:', e));
+  }, [userLocation]);
+
+  const addCategories = (products: any[]) =>
+    setCategories((prev) => Array.from(new Set([...prev, ...products.map((p) => p.category).filter(Boolean)])));
 
   const getUserLocation = async () => {
     try {
@@ -82,9 +103,10 @@ export default function AllMenusScreen() {
   };
 
   const fetchItems = async () => {
+    // Only the newest request may update the list
+    const id = ++requestId.current;
     try {
       if (!userLocation?.lat || !userLocation?.lng) {
-        setLoading(false);
         return;
       }
       setError(null);
@@ -94,18 +116,50 @@ export default function AllMenusScreen() {
       };
       if (debouncedSearch) params.search = debouncedSearch;
       if (locationName) params.city = locationName;
+      if (vegOnly) params.isVeg = 'true';
+      if (category) params.category = category;
 
       const res = await api.user.getMenuItems(params);
+      if (id !== requestId.current) return;
       if (res.success) {
-        setItems(res.products || []);
+        const products = res.products || [];
+        setItems(products);
+        addCategories(products);
       }
     } catch (err: any) {
+      if (id !== requestId.current) return;
       console.error('Error fetching menu items:', err);
       setError('We could not load menus. Check your connection and try again.');
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (id === requestId.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
+  };
+
+  // Filter what is already on screen right away; the request above then fills in the rest
+  const visibleItems = useMemo(
+    () => items.filter((i) => (!vegOnly || i.isVeg) && (!category || i.category === category)),
+    [items, vegOnly, category],
+  );
+  const hasFilters = vegOnly || !!category;
+
+  /** Skeleton instead of an empty flash when nothing on screen matches the new filters yet */
+  const applyFilters = (nextVeg: boolean, nextCategory: string | null) => {
+    if (nextVeg === vegOnly && nextCategory === category) return;
+    setVegOnly(nextVeg);
+    setCategory(nextCategory);
+    if (!items.some((i) => (!nextVeg || i.isVeg) && (!nextCategory || i.category === nextCategory))) setLoading(true);
+  };
+
+  const clearAll = () => {
+    if (!debouncedSearch && !hasFilters) return;
+    setLoading(true);
+    setSearch('');
+    setDebouncedSearch('');
+    setVegOnly(false);
+    setCategory(null);
   };
 
   const handleAddToCart = (item: any) => {
@@ -161,7 +215,7 @@ export default function AllMenusScreen() {
     }
     return (
       <FlatList
-        data={items}
+        data={visibleItems}
         renderItem={({ item }) => {
           const qty = getItemQuantity(item._id);
           return (
@@ -179,7 +233,8 @@ export default function AllMenusScreen() {
         keyExtractor={(item) => item._id}
         numColumns={2}
         columnWrapperStyle={{ gap: spacing.md }}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingBottom: bottomClearance }]}
+        keyboardDismissMode="on-drag"
         onRefresh={() => {
           setRefreshing(true);
           fetchItems();
@@ -187,11 +242,21 @@ export default function AllMenusScreen() {
         refreshing={refreshing}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
-          <EmptyState
-            icon="restaurant-outline"
-            title={debouncedSearch ? `No dishes match "${debouncedSearch}"` : 'No dishes nearby yet'}
-            subtitle={debouncedSearch ? 'Try a different name.' : `Kitchens within ${SERVICE_RADIUS_KM} km of you have not published dishes yet.`}
-          />
+          debouncedSearch || hasFilters ? (
+            <EmptyState
+              icon="search-outline"
+              title={debouncedSearch ? `No dishes match "${debouncedSearch}"` : 'No dishes match these filters'}
+              subtitle="Try a different name or clear your filters."
+              actionText="Clear all"
+              onAction={clearAll}
+            />
+          ) : (
+            <EmptyState
+              icon="restaurant-outline"
+              title="No dishes nearby yet"
+              subtitle={`Kitchens within ${SERVICE_RADIUS_KM} km of you have not published dishes yet.`}
+            />
+          )
         }
       />
     );
@@ -200,43 +265,82 @@ export default function AllMenusScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <ScreenHeader title="All menus" subtitle={locationName ? `Within ${SERVICE_RADIUS_KM} km of ${locationName}` : `Within ${SERVICE_RADIUS_KM} km of you`} />
-      <View style={styles.searchWrap}>
-        <View style={styles.searchBar}>
-          <Ionicons name="search" size={18} color={colors.textTertiary} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search dishes"
-            placeholderTextColor={colors.textTertiary}
-            value={search}
-            onChangeText={setSearch}
-            returnKeyType="search"
-            accessibilityLabel="Search dishes"
-          />
-          {search ? (
-            <TouchableOpacity onPress={() => setSearch('')} accessibilityLabel="Clear search">
-              <Ionicons name="close-circle" size={18} color={colors.textTertiary} />
-            </TouchableOpacity>
-          ) : null}
+      <View style={styles.controls}>
+        <View style={styles.searchRow}>
+          <View style={styles.searchBar}>
+            <Ionicons name="search" size={18} color={colors.primary} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search dishes"
+              placeholderTextColor={colors.textSecondary}
+              value={search}
+              onChangeText={setSearch}
+              returnKeyType="search"
+              accessibilityLabel="Search dishes"
+            />
+            {search ? (
+              <TouchableOpacity onPress={() => setSearch('')} accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                <Ionicons name="close-circle" size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+          <View style={styles.vegToggle}>
+            <View style={styles.vegLabel}>
+              <VegIndicator isVeg size={12} />
+              <Text style={styles.vegText}>Veg</Text>
+            </View>
+            <Switch
+              value={vegOnly}
+              onValueChange={(v) => applyFilters(v, category)}
+              trackColor={{ false: colors.muted, true: colors.success }}
+              thumbColor={colors.white}
+              ios_backgroundColor={colors.muted}
+              {...(Platform.OS === 'web' ? { activeThumbColor: colors.white } : null)}
+              accessibilityLabel="Show vegetarian dishes only"
+            />
+          </View>
         </View>
+        {categories.length > 1 || category ? (
+          <ChipRow>
+            <Chip label="All" selected={!category} onPress={() => applyFilters(vegOnly, null)} />
+            {categories.map((c) => (
+              <Chip key={c} label={c} selected={category === c} onPress={() => applyFilters(vegOnly, category === c ? null : c)} />
+            ))}
+          </ChipRow>
+        ) : null}
       </View>
-      {renderContent()}
+      <View style={styles.body}>{renderContent()}</View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.canvas },
-  searchWrap: { paddingHorizontal: spacing.screen, paddingVertical: spacing.md, backgroundColor: colors.surface },
+  container: { flex: 1, backgroundColor: colors.surface },
+  body: { flex: 1, backgroundColor: colors.canvas },
+  controls: {
+    paddingVertical: spacing.md,
+    gap: spacing.md,
+    backgroundColor: colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.screen },
   searchBar: {
-    height: 44,
+    flex: 1,
+    height: 46,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceMuted,
+    gap: spacing.sm + 2,
+    paddingHorizontal: spacing.md + 2,
+    borderRadius: radius.md + 2,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.inputFill,
   },
-  searchInput: { flex: 1, fontSize: 15, fontFamily: fonts.regular, color: colors.text },
-  listContent: { padding: spacing.screen, gap: spacing.md, paddingBottom: spacing.xxxl },
+  searchInput: { flex: 1, minWidth: 0, height: '100%', fontSize: 15, fontFamily: fonts.medium, color: colors.text, paddingVertical: 0 },
+  vegToggle: { alignItems: 'center', gap: 2 },
+  vegLabel: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  vegText: { ...type.caption, fontFamily: fonts.bold, color: colors.successStrong },
+  listContent: { padding: spacing.screen, gap: spacing.md },
   skeletonGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, padding: spacing.screen },
 });
