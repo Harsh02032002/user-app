@@ -242,14 +242,21 @@ export function CheckoutScreen() {
   const fetchWalletBalance = React.useCallback(async () => {
     try {
       const response = await api.user.getWalletTransactions();
-      setWalletBalance(response.data?.balance || 0);
+      // GET /user/wallet/transactions answers { success, transactions, balance }
+      setWalletBalance(Number(response?.balance ?? response?.data?.balance) || 0);
     } catch (error) {
       console.error('Error fetching wallet balance:', error);
     }
   }, []);
 
+  const scrollRef = React.useRef<ScrollView>(null);
+  const [showAddressErrors, setShowAddressErrors] = useState(false);
+  const requiredError = (value: string, message: string) => (showAddressErrors && !value?.trim() ? message : undefined);
+
   const validateAddress = () => {
     if (!deliveryAddress.street?.trim() || !deliveryAddress.city?.trim() || !deliveryAddress.pincode?.trim()) {
+      setShowAddressErrors(true);
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
       Alert.alert('Address Incomplete', 'Please enter your street address, city, and pincode');
       return false;
     }
@@ -599,7 +606,6 @@ export function CheckoutScreen() {
       pincode: a.pincode || '',
     }));
 
-  const scrollRef = React.useRef<ScrollView>(null);
   const paymentY = React.useRef(0);
 
   const notServiceable = !!deliveryPricing && !deliveryPricing.serviceable;
@@ -701,10 +707,10 @@ export function CheckoutScreen() {
                 </View>
               ) : null}
 
-              <Input label="Street address" required icon="home-outline" placeholder="House no., building, street" value={deliveryAddress.street} onChangeText={setField('street')} autoComplete="street-address" style={styles.field} />
+              <Input label="Street address" required icon="home-outline" placeholder="House no., building, street" value={deliveryAddress.street} onChangeText={setField('street')} error={requiredError(deliveryAddress.street, 'Enter your street address')} autoComplete="street-address" style={styles.field} />
               <View style={styles.fieldRow}>
-                <Input label="City" required placeholder="City" value={deliveryAddress.city} onChangeText={setField('city')} style={[styles.field, { flex: 1 }]} />
-                <Input label="Pincode" required placeholder="Pincode" keyboardType="number-pad" value={deliveryAddress.pincode} onChangeText={setField('pincode')} autoComplete="postal-code" style={[styles.field, { flex: 1 }]} />
+                <Input label="City" required placeholder="City" value={deliveryAddress.city} onChangeText={setField('city')} error={requiredError(deliveryAddress.city, 'Enter your city')} style={[styles.field, { flex: 1 }]} />
+                <Input label="Pincode" required placeholder="Pincode" keyboardType="number-pad" value={deliveryAddress.pincode} onChangeText={setField('pincode')} error={requiredError(deliveryAddress.pincode, 'Enter your pincode')} autoComplete="postal-code" style={[styles.field, { flex: 1 }]} />
               </View>
               <Input label="State" placeholder="State" value={deliveryAddress.state} onChangeText={setField('state')} style={styles.field} />
               <Divider style={{ marginBottom: spacing.md }} />
