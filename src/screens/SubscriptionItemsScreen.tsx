@@ -4,13 +4,13 @@
  * normal cart; Checkout then offers the subscription balance as the payment method.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { Ionicons } from '@expo/vector-icons';
 import api from '../config/api';
 import { useCart } from '../context/CartContext';
-import { Card, Divider, EmptyState, ErrorState, ScreenHeader, SkeletonList, StickyFooter } from '../components/common';
+import { Card, Divider, EmptyState, ErrorState, ScreenHeader, SkeletonList } from '../components/common';
+import { useBottomBarClearance } from '../components/common/FloatingCartBar';
 import { FoodRow } from '../components/cards';
 import { colors, formatPrice, radius, spacing, type } from '../theme';
 
@@ -24,7 +24,8 @@ interface SubscriptionSummary {
 
 export default function SubscriptionItemsScreen() {
   const navigation = useNavigation<any>();
-  const { addToCart, getItemQuantity, updateQuantity, totalItems, totalAmount } = useCart();
+  const { addToCart, getItemQuantity, updateQuantity } = useCart();
+  const bottomClearance = useBottomBarClearance(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,31 +80,31 @@ export default function SubscriptionItemsScreen() {
     }
     return (
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: totalItems > 0 ? 120 : spacing.xxxl }]}
+        contentContainerStyle={[styles.scroll, { paddingBottom: bottomClearance }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} colors={[colors.primary]} tintColor={colors.primary} />}
       >
-        <Card style={styles.summary}>
-          <Text style={type.overline}>Your plan with</Text>
-          <Text style={[type.heading, { marginTop: 2 }]}>{seller?.businessName || 'Home chef'}</Text>
+        <Card style={styles.summary} variant="flat">
+          <Text style={[type.overline, { color: colors.textOnInkMuted }]}>Your plan with</Text>
+          <Text style={[type.title, { marginTop: 2, color: colors.textOnInk }]}>{seller?.businessName || 'Home chef'}</Text>
           <View style={styles.stats}>
             <View style={styles.stat}>
-              <Text style={type.caption}>Balance</Text>
-              <Text style={[type.price, { fontSize: 18 }]}>{formatPrice(subscription.remaining_amount)}</Text>
+              <Text style={styles.statLabel}>Balance</Text>
+              <Text style={[type.price, { fontSize: 18, color: colors.textOnInk }]}>{formatPrice(subscription.remaining_amount)}</Text>
             </View>
             <View style={styles.stat}>
-              <Text style={type.caption}>Days left</Text>
-              <Text style={[type.price, { fontSize: 18 }]}>{subscription.remaining_days}</Text>
+              <Text style={styles.statLabel}>Days left</Text>
+              <Text style={[type.price, { fontSize: 18, color: colors.textOnInk }]}>{subscription.remaining_days}</Text>
             </View>
             {subscription.per_day_value ? (
               <View style={styles.stat}>
-                <Text style={type.caption}>Per day</Text>
-                <Text style={[type.price, { fontSize: 18 }]}>{formatPrice(subscription.per_day_value)}</Text>
+                <Text style={styles.statLabel}>Per day</Text>
+                <Text style={[type.price, { fontSize: 18, color: colors.textOnInk }]}>{formatPrice(subscription.per_day_value)}</Text>
               </View>
             ) : null}
           </View>
         </Card>
 
-        <Text style={[type.overline, styles.label]}>Included dishes</Text>
+        <Text style={[type.title, styles.label]} accessibilityRole="header">Included dishes</Text>
         {items.length === 0 ? (
           <Card variant="outlined">
             <EmptyState icon="restaurant-outline" title="No dishes listed yet" subtitle="Your home chef hasn't added dishes to this plan yet." style={{ paddingVertical: spacing.xl }} />
@@ -135,20 +136,6 @@ export default function SubscriptionItemsScreen() {
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <ScreenHeader title="Plan items" subtitle="Order these using your subscription balance" />
       {renderBody()}
-      {totalItems > 0 && subscription ? (
-        <StickyFooter>
-          <TouchableOpacity style={styles.cartBar} onPress={() => navigation.navigate('Cart')} activeOpacity={0.9} accessibilityRole="button">
-            <View>
-              <Text style={styles.cartCount}>{totalItems} {totalItems === 1 ? 'item' : 'items'}</Text>
-              <Text style={styles.cartTotal}>{formatPrice(totalAmount)}</Text>
-            </View>
-            <View style={styles.cartAction}>
-              <Text style={styles.cartActionText}>View cart</Text>
-              <Ionicons name="arrow-forward" size={18} color={colors.textInverse} />
-            </View>
-          </TouchableOpacity>
-        </StickyFooter>
-      ) : null}
     </SafeAreaView>
   );
 }
@@ -156,13 +143,9 @@ export default function SubscriptionItemsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.canvas },
   scroll: { padding: spacing.screen },
-  summary: {},
+  summary: { backgroundColor: colors.inkSurface, borderRadius: radius.xl },
+  statLabel: { ...type.caption, color: colors.textOnInkMuted },
   stats: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.md },
-  stat: { flex: 1, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceMuted, gap: 2 },
-  label: { marginTop: spacing.xxl, marginBottom: spacing.sm, marginLeft: spacing.xs },
-  cartBar: { height: 56, borderRadius: radius.md, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg },
-  cartCount: { ...type.caption, color: 'rgba(255,255,255,0.85)' },
-  cartTotal: { ...type.price, color: colors.textInverse },
-  cartAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  cartActionText: { ...type.subheading, color: colors.textInverse },
+  stat: { flex: 1, padding: spacing.md, borderRadius: radius.md, backgroundColor: 'rgba(249,247,240,0.1)', gap: 2 },
+  label: { fontSize: 18, lineHeight: 24, marginTop: spacing.xxl, marginBottom: spacing.md },
 });
