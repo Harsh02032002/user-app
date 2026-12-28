@@ -308,6 +308,7 @@ const styles = StyleSheet.create({
   otpLabel: { ...type.label, marginBottom: spacing.md },
   otpRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.xxl },
   otpBox: {
+    minWidth: 0,
     flex: 1,
     maxWidth: 52,
     height: 58,
