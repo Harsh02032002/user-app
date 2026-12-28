@@ -20,14 +20,16 @@ const RESEND_SECONDS = 30;
 export default function OtpScreen() {
   const navigation = useNavigation<NavigationProp>();
   const route = useRoute<RouteType>();
-  const { phone, email } = route.params;
+  const { phone, email, codeSent = true } = route.params;
   const { verifyEmail } = useAuth();
 
   const [otp, setOtp] = useState<string[]>(Array(CODE_LENGTH).fill(''));
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [resendTimer, setResendTimer] = useState(RESEND_SECONDS);
+  // Sign-up worked but the email didn't go out: say so and allow an immediate resend
+  const [sendFailed, setSendFailed] = useState(!codeSent);
+  const [resendTimer, setResendTimer] = useState(codeSent ? RESEND_SECONDS : 0);
   const inputRefs = useRef<(TextInput | null)[]>([]);
 
   const isEmailFlow = !!email;
@@ -98,6 +100,7 @@ export default function OtpScreen() {
       await api.auth.resendVerification(email);
       Toast.show({ type: 'success', text1: 'Code sent', text2: `A new code was sent to ${email}` });
       setResendTimer(RESEND_SECONDS);
+      setSendFailed(false);
     } catch (err: any) {
       Toast.show({ type: 'error', text1: 'Could not resend code', text2: err?.message || 'Please try again.' });
     } finally {
@@ -111,7 +114,7 @@ export default function OtpScreen() {
       badge="One-Time Passcode"
       subtitle={
         <>
-          Enter the 6-digit code sent to{'\n'}
+          {sendFailed ? 'We need to send a 6-digit code to' : 'Enter the 6-digit code sent to'}{'\n'}
           <Text style={styles.destination}>{isEmailFlow ? email : `+91 ${phone}`}</Text>
         </>
       }
@@ -126,6 +129,13 @@ export default function OtpScreen() {
         </View>
       }
     >
+      {sendFailed ? (
+        <Notice
+          tone="warning"
+          message="Your account is ready, but we couldn't send your code. Tap Resend code below to try again."
+          style={{ marginBottom: spacing.lg }}
+        />
+      ) : null}
       {error ? <Notice tone="danger" message={error} style={{ marginBottom: spacing.lg }} /> : null}
       <View style={styles.otpRow}>
         {otp.map((digit, index) => (
@@ -155,6 +165,7 @@ const styles = StyleSheet.create({
   destination: { ...type.subheading, color: colors.white },
   otpRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.xxl },
   otpInput: {
+    minWidth: 0, // web inputs otherwise keep their default width and overflow the card
     flex: 1,
     maxWidth: 52,
     height: 58,
