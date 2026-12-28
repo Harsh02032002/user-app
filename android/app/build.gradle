@@ -105,7 +105,8 @@ android {
     def hasUploadKey = uploadProp('DABBA_UPLOAD_STORE_FILE') != null
     // A Play bundle signed with the debug key is rejected on upload, so refuse to build one locally
     gradle.taskGraph.whenReady { graph ->
-        def buildsPlayBundle = graph.allTasks.any { it.name.startsWith('bundle') && it.name.endsWith('Release') }
+        // Only the Play bundle itself: APK builds also run tasks named bundle...Release
+        def buildsPlayBundle = graph.allTasks.any { it.name == 'bundleRelease' }
         if (buildsPlayBundle && !hasUploadKey && System.getenv('EAS_BUILD') == null) {
             throw new GradleException('Release bundle needs the upload key: set DABBA_UPLOAD_STORE_FILE, DABBA_UPLOAD_STORE_PASSWORD, DABBA_UPLOAD_KEY_ALIAS and DABBA_UPLOAD_KEY_PASSWORD')
         }
