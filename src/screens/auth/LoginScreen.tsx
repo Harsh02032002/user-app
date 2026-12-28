@@ -21,9 +21,17 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Login'>;
 
 const OTP_LENGTH = 6;
 
+/** Pasted numbers often carry +91 or a leading 0: keep the 10-digit mobile number */
+const normalizePhoneInput = (value: string) => {
+  const digits = value.replace(/\D/g, '');
+  if (digits.length > 10 && (digits.startsWith('91') || digits.startsWith('0'))) return digits.slice(-10);
+  return digits.slice(0, 10);
+};
+
 export default function LoginScreen() {
   const navigation = useNavigation<NavigationProp>();
   const { sendLoginOtp, verifyLoginOtp } = useAuth();
+  const [loginMethod, setLoginMethod] = useState<'email' | 'phone'>('email');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loginMode, setLoginMode] = useState<'password' | 'otp'>('password');
@@ -34,13 +42,22 @@ export default function LoginScreen() {
   const otpRefs = useRef<(TextInput | null)[]>([]);
 
   const otp = otpDigits.join('');
+  const isPhone = loginMethod === 'phone';
 
   const handleRequestOtp = async () => {
     if (!identifier.trim()) {
       Toast.show({
         type: 'error',
         text1: 'Required',
-        text2: 'Please enter your Email or Phone Number',
+        text2: isPhone ? 'Please enter your 10-digit phone number' : 'Please enter your email address',
+      });
+      return;
+    }
+    if (isPhone && identifier.length !== 10) {
+      Toast.show({
+        type: 'error',
+        text1: 'Invalid phone number',
+        text2: 'Please enter a valid 10-digit mobile number',
       });
       return;
     }
@@ -68,7 +85,7 @@ export default function LoginScreen() {
       Toast.show({
         type: 'success',
         text1: 'OTP Sent!',
-        text2: res?.message || '6-digit OTP sent to your Email & Phone number',
+        text2: res?.message || '6-digit OTP sent to your registered email',
       });
     } catch (error: any) {
       Toast.show({
@@ -126,7 +143,7 @@ export default function LoginScreen() {
       Toast.show({
         type: 'success',
         text1: 'OTP Resent!',
-        text2: res?.message || 'New 6-digit OTP sent to your Email & Phone',
+        text2: res?.message || 'New 6-digit OTP sent to your registered email',
       });
     } catch (error: any) {
       Toast.show({
@@ -164,8 +181,7 @@ export default function LoginScreen() {
     }
   };
 
-  const isPhoneInput = /^\d+$/.test(identifier.replace(/\+/g, '')) && identifier.length > 0;
-  const otpDestination = [otpInfo.maskedEmail, otpInfo.maskedPhone].filter(Boolean).join(' & ') || 'your Email & Phone';
+  const otpDestination = [otpInfo.maskedEmail, otpInfo.maskedPhone].filter(Boolean).join(' & ') || 'your registered email';
 
   return (
     <AuthLayout
@@ -174,7 +190,7 @@ export default function LoginScreen() {
       subtitle={
         otpStep
           ? `Enter the 6-digit OTP sent to ${otpDestination}`
-          : 'Sign in with your Email or Phone Number'
+          : 'Sign in with your email or phone number'
       }
       onBack={() => (otpStep ? setOtpStep(false) : navigation.navigate('Landing' as any))}
       footer={
@@ -202,14 +218,30 @@ export default function LoginScreen() {
             style={{ marginBottom: spacing.xl }}
           />
 
+          <SegmentedControl
+            options={[
+              { key: 'email', label: 'Email', icon: 'mail-outline' },
+              { key: 'phone', label: 'Phone number', icon: 'call-outline' },
+            ]}
+            value={loginMethod}
+            onChange={(method) => {
+              if (method === loginMethod) return;
+              setLoginMethod(method);
+              setIdentifier('');
+            }}
+            style={{ marginBottom: spacing.xl }}
+          />
+
           <Input
-            label="Email or Phone Number"
-            icon={isPhoneInput ? 'call-outline' : 'mail-outline'}
-            placeholder="Enter Email or 10-digit Phone"
+            key={loginMethod}
+            label={isPhone ? 'Phone number (+91)' : 'Email address'}
+            icon={isPhone ? 'call-outline' : 'mail-outline'}
+            placeholder={isPhone ? '10-digit mobile number' : 'name@example.com'}
             value={identifier}
-            onChangeText={setIdentifier}
+            onChangeText={(v) => setIdentifier(isPhone ? normalizePhoneInput(v) : v)}
             autoCapitalize="none"
-            keyboardType={isPhoneInput ? 'phone-pad' : 'email-address'}
+            autoComplete={isPhone ? 'tel' : 'email'}
+            keyboardType={isPhone ? 'phone-pad' : 'email-address'}
             returnKeyType={loginMode === 'password' ? 'next' : 'go'}
             onSubmitEditing={loginMode === 'otp' ? handleRequestOtp : undefined}
           />
@@ -253,7 +285,7 @@ export default function LoginScreen() {
         </>
       ) : (
         <>
-          <Text style={styles.otpLabel}>6-Digit OTP (SMS & Email)</Text>
+          <Text style={styles.otpLabel}>6-digit OTP</Text>
           <View style={styles.otpRow}>
             {otpDigits.map((digit, index) => (
               <TextInput
