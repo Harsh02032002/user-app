@@ -1,30 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  Image,
-  TextInput,
-  Switch,
-  ActivityIndicator,
-  Alert,
-  Platform,
-  Modal,
-} from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Platform } from 'react-native';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
-import { useAuth } from '../context/AuthContext';
-import { ScreenHeader } from '../components/common';
-import { AppFooter } from '../components/common/AppFooter';
-
 import * as ImagePicker from 'expo-image-picker';
-import { useNavigation } from '@react-navigation/native';
-import { getImageUrl } from '../services/api';
-import api from '../services/api';
-import { colors, fonts } from '../theme';
+import { useAuth } from '../context/AuthContext';
+import { BottomSheet, Button, Input, ListRow, ScreenHeader } from '../components/common';
+import api, { getImageUrl } from '../services/api';
+import { colors, fonts, gradients, radius, spacing, surfaces, type } from '../theme';
 
 interface UserProfile {
   name: string;
@@ -38,8 +23,8 @@ interface UserProfile {
 
 export function EditProfileScreen() {
   const { user, updateProfile, refreshProfile, uploadAvatar, uploadBanner } = useAuth();
-  const navigation = useNavigation();
-  const [loading, setLoading] = useState(false);
+  // Which form is saving, so only its own button spins
+  const [saving, setSaving] = useState<'profile' | 'password' | null>(null);
   const [uploadingType, setUploadingType] = useState<'profileImage' | 'banner' | null>(null);
   const [pickerModalType, setPickerModalType] = useState<'profileImage' | 'banner' | null>(null);
   const [avatarLoadError, setAvatarLoadError] = useState(false);
@@ -76,20 +61,12 @@ export function EditProfileScreen() {
     }
   }, [user]);
 
-  const showMessage = (type: 'success' | 'error', title: string, message: string) => {
-    Toast.show({
-      type,
-      text1: title,
-      text2: message,
-      position: 'top',
-    });
-    if (Platform.OS !== 'web') {
-      Alert.alert(title, message);
-    }
+  const showMessage = (kind: 'success' | 'error', title: string, message: string) => {
+    Toast.show({ type: kind, text1: title, text2: message, position: 'top' });
   };
 
   const handleSaveProfile = async () => {
-    setLoading(true);
+    setSaving('profile');
     try {
       await updateProfile({
         name: profile.name,
@@ -102,7 +79,7 @@ export function EditProfileScreen() {
     } catch (error: any) {
       showMessage('error', 'Error', error.message || 'Failed to update profile');
     } finally {
-      setLoading(false);
+      setSaving(null);
     }
   };
 
@@ -120,7 +97,7 @@ export function EditProfileScreen() {
       return;
     }
     
-    setLoading(true);
+    setSaving('password');
     try {
       await api.auth.changePassword(passwordData.currentPassword, passwordData.newPassword);
       showMessage('success', 'Success', 'Password changed successfully');
@@ -128,7 +105,7 @@ export function EditProfileScreen() {
     } catch (error: any) {
       showMessage('error', 'Error', error.message || 'Failed to change password');
     } finally {
-      setLoading(false);
+      setSaving(null);
     }
   };
 
@@ -265,568 +242,107 @@ export function EditProfileScreen() {
   const resolvedAvatarUri = getImageUrl(profile.profileImage || user?.avatar || user?.profileImage);
   const resolvedBannerUri = getImageUrl(profile.banner || user?.banner);
 
+  const setField = (key: keyof UserProfile) => (text: string) => setProfile((prev) => ({ ...prev, [key]: text }));
+  const setPassword = (key: keyof typeof passwordData) => (text: string) => setPasswordData((prev) => ({ ...prev, [key]: text }));
+  const mismatch = !!passwordData.confirmPassword && passwordData.newPassword !== passwordData.confirmPassword;
+
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <ScreenHeader title="Edit profile" />
-
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 110 }}>
-        {/* Profile Information Card */}
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <ScreenHeader title="Profile and password" />
+      <ScrollView
+        style={styles.body}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+      >
         <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <Ionicons name="person-outline" size={20} color={colors.primary} />
-            <Text style={styles.cardTitle}>Profile Information</Text>
-          </View>
-
-          {/* Profile Picture */}
-          <View style={styles.profileSection}>
-            <TouchableOpacity
-              onPress={() => pickImage('profileImage')}
-              style={styles.avatarContainer}
-              disabled={uploadingType === 'profileImage'}
-              activeOpacity={0.8}
-            >
-              {resolvedAvatarUri && !avatarLoadError ? (
-                <Image 
-                  source={{ uri: resolvedAvatarUri }} 
-                  style={styles.avatar}
-                  onError={() => setAvatarLoadError(true)}
-                />
-              ) : (
-                <View style={styles.avatarPlaceholder}>
-                  <Ionicons name="person" size={40} color={colors.primary} />
-                </View>
-              )}
-              {uploadingType === 'profileImage' && (
-                <View style={styles.avatarLoadingOverlay}>
-                  <ActivityIndicator size="small" color={colors.white} />
-                </View>
-              )}
-              <View style={styles.cameraButton}>
-                <Ionicons name="camera" size={16} color={colors.white} />
-              </View>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => pickImage('profileImage')}
-              style={styles.changePhotoButton}
-              disabled={uploadingType === 'profileImage'}
-              activeOpacity={0.8}
-            >
-              {uploadingType === 'profileImage' ? (
-                <ActivityIndicator size="small" color={colors.primary} />
-              ) : (
-                <Ionicons name="camera-outline" size={16} color={colors.primary} />
-              )}
-              <Text style={styles.changePhotoText}>
-                {uploadingType === 'profileImage' ? 'Uploading...' : 'Change Photo'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Banner Image */}
-          <View style={[styles.inputGroup, { marginBottom: 0 }]}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <Text style={[styles.label, { marginBottom: 0 }]}>Banner Image</Text>
-              <TouchableOpacity
-                onPress={() => pickImage('banner')}
-                disabled={uploadingType === 'banner'}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-              >
-                <Ionicons name="cloud-upload-outline" size={15} color={colors.primary} />
-                <Text style={{ fontSize: 13, fontFamily: fonts.semiBold, color: colors.primary }}>
-                  {uploadingType === 'banner'
-                    ? 'Uploading...'
-                    : resolvedBannerUri && !bannerLoadError
-                    ? 'Change Banner'
-                    : 'Upload Banner'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-            <TouchableOpacity
-              onPress={() => pickImage('banner')}
-              style={[styles.bannerContainer, { marginBottom: 10 }]}
-              disabled={uploadingType === 'banner'}
-              activeOpacity={0.85}
-            >
+          <TouchableOpacity
+            onPress={() => pickImage('banner')}
+            disabled={uploadingType === 'banner'}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Change banner photo"
+          >
+            <LinearGradient colors={[...gradients.primary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.banner}>
               {resolvedBannerUri && !bannerLoadError ? (
-                <>
-                  <Image 
-                    source={{ uri: resolvedBannerUri }} 
-                    style={styles.bannerImage}
-                    resizeMode="cover"
-                    onError={() => setBannerLoadError(true)}
-                  />
-                  <View style={styles.bannerEditBadge}>
-                    <Ionicons name="camera" size={14} color={colors.white} />
-                    <Text style={styles.bannerEditBadgeText}>Tap to change</Text>
-                  </View>
-                </>
+                <Image source={{ uri: resolvedBannerUri }} style={StyleSheet.absoluteFill} contentFit="cover" onError={() => setBannerLoadError(true)} />
+              ) : null}
+              <View style={styles.bannerTag}>
+                {uploadingType === 'banner' ? <ActivityIndicator size="small" color={colors.white} /> : <Ionicons name="camera" size={14} color={colors.white} />}
+                <Text style={styles.bannerTagText}>{uploadingType === 'banner' ? 'Uploading…' : 'Change banner'}</Text>
+              </View>
+            </LinearGradient>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => pickImage('profileImage')}
+            style={styles.avatarButton}
+            disabled={uploadingType === 'profileImage'}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Change profile photo"
+          >
+            <View style={styles.avatar}>
+              {resolvedAvatarUri && !avatarLoadError ? (
+                <Image source={{ uri: resolvedAvatarUri }} style={StyleSheet.absoluteFill} contentFit="cover" onError={() => setAvatarLoadError(true)} />
               ) : (
-                <View style={styles.bannerPlaceholder}>
-                  <View style={styles.bannerUploadIconCircle}>
-                    <Ionicons name="camera-outline" size={24} color={colors.primary} />
-                  </View>
-                  <Text style={styles.bannerPlaceholderText}>Tap to Upload Banner Photo</Text>
-                  <Text style={{ fontSize: 11, color: colors.textTertiary }}>JPG, PNG or WEBP (16:9 recommended)</Text>
-                </View>
+                <Text style={styles.initial}>{(profile.name || 'U').charAt(0).toUpperCase()}</Text>
               )}
-              {uploadingType === 'banner' && (
-                <View style={styles.bannerLoadingOverlay}>
-                  <ActivityIndicator size="large" color={colors.white} />
-                  <Text style={{ color: colors.surface, fontSize: 13, fontFamily: fonts.semiBold, marginTop: 6 }}>
-                    Uploading Banner...
-                  </Text>
-                </View>
-              )}
-            </TouchableOpacity>
-          </View>
-
-          {/* Basic Info */}
-          <View style={[styles.inputGroup, { marginTop: 36 }]}>
-            <Text style={styles.label}>Full Name</Text>
-            <TextInput
-              style={styles.input}
-              value={profile.name}
-              onChangeText={(text) => setProfile(prev => ({ ...prev, name: text }))}
-              placeholder="Enter your name"
-            />
-          </View>
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Email</Text>
-            <TextInput
-              style={styles.input}
-              value={profile.email}
-              onChangeText={(text) => setProfile(prev => ({ ...prev, email: text }))}
-              placeholder="Enter your email"
-              keyboardType="email-address"
-            />
-          </View>
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Phone Number</Text>
-            <TextInput
-              style={styles.input}
-              value={profile.phone}
-              onChangeText={(text) => setProfile(prev => ({ ...prev, phone: text }))}
-              placeholder="Enter your phone"
-              keyboardType="phone-pad"
-            />
-          </View>
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Location</Text>
-            <TextInput
-              style={styles.input}
-              value={profile.address}
-              onChangeText={(text) => setProfile(prev => ({ ...prev, address: text }))}
-              placeholder="Enter your location"
-            />
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Bio</Text>
-            <TextInput
-              style={[styles.input, styles.textArea]}
-              value={profile.bio}
-              onChangeText={(text) => setProfile(prev => ({ ...prev, bio: text }))}
-              placeholder="Tell us about yourself..."
-              multiline
-              numberOfLines={3}
-            />
-          </View>
-
-          <TouchableOpacity style={styles.saveButton} onPress={handleSaveProfile} disabled={loading}>
-            {loading ? (
-              <ActivityIndicator color={colors.white} />
-            ) : (
-              <>
-                <Ionicons name="save-outline" size={18} color={colors.white} />
-                <Text style={styles.saveButtonText}>Save Changes</Text>
-              </>
-            )}
+              {uploadingType === 'profileImage' ? (
+                <View style={styles.avatarBusy}><ActivityIndicator size="small" color={colors.white} /></View>
+              ) : null}
+            </View>
+            <View style={styles.camera}>
+              <Ionicons name="camera" size={14} color={colors.white} />
+            </View>
           </TouchableOpacity>
+
+          <View style={styles.form}>
+            <Input label="Full name" icon="person-outline" placeholder="Your name" value={profile.name} onChangeText={setField('name')} autoComplete="name" />
+            <Input label="Email" icon="mail-outline" value={profile.email} editable={false} helper="Your email can't be changed in the app." />
+            <Input label="Phone number" icon="call-outline" placeholder="10-digit mobile number" value={profile.phone} onChangeText={setField('phone')} keyboardType="phone-pad" autoComplete="tel" />
+            <Input label="Location" icon="location-outline" placeholder="Your area or city" value={profile.address} onChangeText={setField('address')} />
+            <Input label="Bio" placeholder="Tell us about yourself" value={profile.bio} onChangeText={setField('bio')} multiline />
+            <Button title="Save changes" onPress={handleSaveProfile} loading={saving === 'profile'} disabled={saving === 'password'} fullWidth />
+          </View>
         </View>
 
-        {/* Change Password */}
-        <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <Ionicons name="lock-closed-outline" size={20} color={colors.primary} />
-            <Text style={styles.cardTitle}>Change Password</Text>
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Current Password</Text>
-            <TextInput
-              style={styles.input}
-              value={passwordData.currentPassword}
-              onChangeText={(text) => setPasswordData(prev => ({ ...prev, currentPassword: text }))}
-              placeholder="Enter current password"
-              secureTextEntry
-            />
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>New Password</Text>
-            <TextInput
-              style={styles.input}
-              value={passwordData.newPassword}
-              onChangeText={(text) => setPasswordData(prev => ({ ...prev, newPassword: text }))}
-              placeholder="Enter new password"
-              secureTextEntry
-            />
-          </View>
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Confirm Password</Text>
-            <TextInput
-              style={styles.input}
-              value={passwordData.confirmPassword}
-              onChangeText={(text) => setPasswordData(prev => ({ ...prev, confirmPassword: text }))}
-              placeholder="Confirm new password"
-              secureTextEntry
-            />
-          </View>
-
-          <TouchableOpacity style={styles.saveButton} onPress={handleChangePassword} disabled={loading}>
-            {loading ? (
-              <ActivityIndicator color={colors.white} />
-            ) : (
-              <Text style={styles.saveButtonText}>Update Password</Text>
-            )}
-          </TouchableOpacity>
+        <View style={[styles.card, styles.form]}>
+          <Text style={styles.cardTitle} accessibilityRole="header">Change password</Text>
+          <Input label="Current password" icon="lock-closed-outline" value={passwordData.currentPassword} onChangeText={setPassword('currentPassword')} secureTextEntry autoComplete="current-password" />
+          <Input label="New password" icon="key-outline" value={passwordData.newPassword} onChangeText={setPassword('newPassword')} secureTextEntry autoComplete="new-password" helper="At least 6 characters" />
+          <Input label="Confirm new password" icon="key-outline" value={passwordData.confirmPassword} onChangeText={setPassword('confirmPassword')} secureTextEntry autoComplete="new-password" error={mismatch ? 'Passwords do not match' : undefined} />
+          <Button title="Update password" variant="secondary" onPress={handleChangePassword} loading={saving === 'password'} disabled={saving === 'profile'} fullWidth />
         </View>
-
-        <View style={{ height: 20 }} />
-        <AppFooter />
       </ScrollView>
 
-      {/* Camera / Gallery Picker Modal for Mobile */}
-      <Modal
+      <BottomSheet
         visible={pickerModalType !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPickerModalType(null)}
+        onClose={() => setPickerModalType(null)}
+        title={pickerModalType === 'banner' ? 'Banner photo' : 'Profile photo'}
+        scrollable={false}
       >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setPickerModalType(null)}
-        >
-          <View style={styles.pickerModalSheet}>
-            <Text style={styles.pickerModalTitle}>
-              {pickerModalType === 'profileImage' ? 'Update Profile Photo' : 'Update Banner Image'}
-            </Text>
-            <Text style={styles.pickerModalSubtitle}>Choose an image source</Text>
-
-            <TouchableOpacity
-              style={styles.pickerOptionBtn}
-              onPress={() => pickerModalType && launchCameraPicker(pickerModalType)}
-            >
-              <View style={[styles.pickerOptionIcon, { backgroundColor: colors.primarySoft }]}>
-                <Ionicons name="camera" size={22} color={colors.primary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.pickerOptionTitle}>Take Photo</Text>
-                <Text style={styles.pickerOptionDesc}>Use your camera to capture a new photo</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.pickerOptionBtn}
-              onPress={() => pickerModalType && launchGalleryPicker(pickerModalType)}
-            >
-              <View style={[styles.pickerOptionIcon, { backgroundColor: colors.infoSoft }]}>
-                <Ionicons name="images" size={22} color={colors.info} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.pickerOptionTitle}>Choose from Gallery</Text>
-                <Text style={styles.pickerOptionDesc}>Select an existing photo from your device</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.pickerCancelBtn}
-              onPress={() => setPickerModalType(null)}
-            >
-              <Text style={styles.pickerCancelText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
+        <ListRow icon="camera-outline" title="Take a photo" onPress={() => pickerModalType && launchCameraPicker(pickerModalType)} />
+        <ListRow icon="images-outline" title="Choose from gallery" onPress={() => pickerModalType && launchGalleryPicker(pickerModalType)} />
+      </BottomSheet>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.canvas,
-  },
-  header: {
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontFamily: fonts.displayBold,
-    color: colors.text,
-  },
-  scrollView: {
-    flex: 1,
-    padding: 16,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
-    shadowColor: '#403126',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 20,
-    gap: 8,
-  },
-  cardTitle: {
-    fontSize: 18,
-    fontFamily: fonts.displayBold,
-    color: colors.text,
-  },
-  profileSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 20,
-    gap: 16,
-  },
-  avatarContainer: {
-    position: 'relative',
-    width: 80,
-    height: 80,
-  },
-  avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    borderWidth: 2,
-    borderColor: colors.primary,
-    backgroundColor: colors.primarySoft,
-  },
-  avatarPlaceholder: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: colors.primarySoft,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: colors.primaryBorder,
-  },
-  avatarLoadingOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  cameraButton: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    backgroundColor: colors.primary,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: colors.surface,
-  },
-  changePhotoButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.primarySoft,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.primaryBorder,
-    gap: 8,
-  },
-  changePhotoText: {
-    fontSize: 14,
-    fontFamily: fonts.bold,
-    color: colors.primary,
-  },
-  bannerContainer: {
-    height: 140,
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: colors.primarySoft,
-    borderWidth: 2,
-    borderColor: colors.primaryBorder,
-    borderStyle: 'dashed',
-    position: 'relative',
-  },
-  bannerImage: {
-    width: '100%',
-    height: '100%',
-  },
-  bannerPlaceholder: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-  },
-  bannerUploadIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.primarySoft,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  bannerPlaceholderText: {
-    fontSize: 14,
-    fontFamily: fonts.bold,
-    color: colors.primary,
-  },
-  bannerEditBadge: {
-    position: 'absolute',
-    bottom: 10,
-    right: 10,
-    backgroundColor: 'rgba(0,0,0,0.65)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  bannerEditBadgeText: {
-    color: colors.surface,
-    fontSize: 12,
-    fontFamily: fonts.bold,
-  },
-  bannerLoadingOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'flex-end',
-  },
-  pickerModalSheet: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 24,
-    paddingBottom: 32,
-  },
-  pickerModalTitle: {
-    fontSize: 18,
-    fontFamily: fonts.displayBold,
-    color: colors.text,
-    marginBottom: 4,
-  },
-  pickerModalSubtitle: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    marginBottom: 16, fontFamily: fonts.regular,
-  },
-  pickerOptionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: colors.canvas,
-    marginBottom: 10,
-    gap: 14,
-  },
-  pickerOptionIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  pickerOptionTitle: {
-    fontSize: 15,
-    fontFamily: fonts.bold,
-    color: colors.text,
-  },
-  pickerOptionDesc: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 2, fontFamily: fonts.regular,
-  },
-  pickerCancelBtn: {
-    marginTop: 6,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: colors.canvas,
-    alignItems: 'center',
-  },
-  pickerCancelText: {
-    fontSize: 15,
-    fontFamily: fonts.bold,
-    color: colors.textSecondary,
-  },
-  formRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  inputGroup: {
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 13,
-    fontFamily: fonts.medium,
-    color: colors.textSecondary,
-    marginBottom: 4,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    fontSize: 15,
-    color: colors.text,
-    backgroundColor: colors.surface, fontFamily: fonts.regular,
-  },
-  textArea: {
-    height: 80,
-    textAlignVertical: 'top',
-  },
-  saveButton: {
-    backgroundColor: colors.primary,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    borderRadius: 8,
-    gap: 8,
-  },
-  saveButtonText: {
-    color: colors.surface,
-    fontSize: 16,
-    fontFamily: fonts.bold,
-  },
+  container: { flex: 1, backgroundColor: colors.surface },
+  body: { flex: 1, backgroundColor: colors.canvas },
+  content: { padding: spacing.screen, paddingBottom: spacing.xxxl, gap: spacing.lg },
+  card: { ...surfaces.card, borderRadius: radius.xl, overflow: 'hidden' },
+  cardTitle: { ...type.title, fontSize: 18, lineHeight: 24, marginBottom: spacing.lg },
+  banner: { height: 128 },
+  bannerTag: { position: 'absolute', right: spacing.md, bottom: spacing.md, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(48,37,29,0.7)', borderRadius: radius.pill, paddingHorizontal: spacing.md, paddingVertical: 6 },
+  bannerTagText: { ...type.caption, fontFamily: fonts.semiBold, color: colors.white },
+  avatarButton: { alignSelf: 'flex-start', marginTop: -44, marginLeft: spacing.lg },
+  avatar: { width: 88, height: 88, borderRadius: 44, overflow: 'hidden', borderWidth: 3, borderColor: colors.surface, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  avatarBusy: { ...StyleSheet.absoluteFill, backgroundColor: colors.overlay, alignItems: 'center', justifyContent: 'center' },
+  initial: { fontFamily: fonts.displayBold, fontSize: 34, lineHeight: 42, color: colors.primary },
+  camera: { position: 'absolute', right: 0, bottom: 2, width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: colors.surface, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  form: { padding: spacing.lg },
 });

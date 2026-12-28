@@ -3,11 +3,12 @@ import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import api, { API_ENDPOINTS } from '../config/api';
 import { RootStackParamList } from '../navigation/RootNavigator';
-import { Badge, Button, Card, Divider, EmptyState, IconButton, ScreenHeader, SkeletonList } from '../components/common';
-import { colors, formatPrice, radius, spacing, type } from '../theme';
+import { Badge, Card, Divider, EmptyState, IconButton, ScreenHeader, SkeletonList } from '../components/common';
+import { ActivePlanCard } from '../components/plans';
+import { colors, elevation, fonts, formatPrice, gradients, radius, spacing, type } from '../theme';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -85,19 +86,6 @@ export default function SubscriptionsScreen() {
     fetchSubscriptions();
   };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'active':
-        return colors.success;
-      case 'expired':
-        return colors.danger;
-      case 'exhausted':
-        return colors.warning;
-      default:
-        return colors.textTertiary;
-    }
-  };
-
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
     return date.toLocaleDateString('en-IN', {
@@ -134,11 +122,11 @@ export default function SubscriptionsScreen() {
         contentContainerStyle={styles.scroll}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} tintColor={colors.primary} />}
       >
-        <View style={styles.balanceCard}>
+        <LinearGradient colors={[...gradients.primary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.balanceCard}>
           <Text style={[type.overline, { color: 'rgba(255,255,255,0.85)' }]}>Total plan balance</Text>
           <Text style={styles.balanceAmount}>{formatPrice(totalBalance)}</Text>
-          <Text style={[type.caption, { color: 'rgba(255,255,255,0.85)' }]}>Used automatically when you order from your home chef</Text>
-        </View>
+          <Text style={[type.caption, { color: 'rgba(255,255,255,0.85)' }]}>Choose it at checkout when you order from your home chef</Text>
+        </LinearGradient>
 
         {subscriptions.length === 0 ? (
           <EmptyState
@@ -153,44 +141,14 @@ export default function SubscriptionsScreen() {
         {active.length > 0 ? (
           <>
             <Text style={[type.overline, styles.label]}>Active</Text>
-            {active.map((subscription) => {
-              const pct = subscription.total_amount ? Math.max(0, Math.min(1, subscription.remaining_amount / subscription.total_amount)) : 0;
-              return (
-                <Card key={subscription._id}>
-                  <View style={styles.cardHeader}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={type.subheading} numberOfLines={1}>{subscription.plan_id?.plan_name || 'Subscription plan'}</Text>
-                      <Text style={type.caption} numberOfLines={1}>{subscription.seller_id?.businessName || 'Home chef'}</Text>
-                    </View>
-                    <Badge text="Active" variant="success" />
-                  </View>
-                  <View style={styles.stats}>
-                    <View style={styles.stat}>
-                      <Text style={type.caption}>Balance left</Text>
-                      <Text style={[type.price, { fontSize: 18 }]}>{formatPrice(subscription.remaining_amount)}</Text>
-                    </View>
-                    <View style={styles.stat}>
-                      <Text style={type.caption}>Days left</Text>
-                      <Text style={[type.price, { fontSize: 18 }]}>{subscription.remaining_days}<Text style={type.caption}> / {subscription.total_days}</Text></Text>
-                    </View>
-                  </View>
-                  <View style={styles.track}>
-                    <View style={[styles.trackFill, { width: `${pct * 100}%` }]} />
-                  </View>
-                  <View style={styles.cardFooter}>
-                    <Text style={type.caption}>{Math.round(pct * 100)}% balance remaining · started {formatDate(subscription.createdAt)}</Text>
-                  </View>
-                  <Button
-                    title="View plan items"
-                    variant="secondary"
-                    size="sm"
-                    iconRight="chevron-forward"
-                    onPress={() => navigation.navigate('SubscriptionItems', { subscriptionId: subscription._id })}
-                    style={{ marginTop: spacing.md, alignSelf: 'flex-start' }}
-                  />
-                </Card>
-              );
-            })}
+            {active.map((subscription) => (
+              <ActivePlanCard
+                key={subscription._id}
+                subscription={subscription}
+                startedOn={formatDate(subscription.createdAt)}
+                onOpen={() => navigation.navigate('SubscriptionItems', { subscriptionId: subscription._id })}
+              />
+            ))}
           </>
         ) : null}
 
@@ -208,7 +166,7 @@ export default function SubscriptionsScreen() {
                         {subscription.seller_id?.businessName || 'Home chef'} · {formatDate(subscription.createdAt)}
                       </Text>
                     </View>
-                    <Badge text={String(subscription.status)} variant={subscription.status === 'expired' ? 'danger' : 'warning'} />
+                    <Badge text={String(subscription.status || '').replace(/^\w/, (l) => l.toUpperCase())} variant={subscription.status === 'expired' ? 'danger' : 'warning'} />
                   </View>
                 </View>
               ))}
@@ -223,14 +181,8 @@ export default function SubscriptionsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.canvas },
   scroll: { padding: spacing.screen, gap: spacing.md, paddingBottom: spacing.xxxl },
-  balanceCard: { borderRadius: radius.lg, padding: spacing.xl, backgroundColor: colors.primary, gap: 2 },
-  balanceAmount: { ...type.display, fontSize: 30, lineHeight: 38, color: colors.textInverse, fontVariant: ['tabular-nums'] },
+  balanceCard: { borderRadius: radius.xl, padding: spacing.xl, gap: 2, ...elevation.brand },
+  balanceAmount: { ...type.price, fontFamily: fonts.heavy, fontSize: 30, lineHeight: 38, color: colors.textInverse, fontVariant: ['tabular-nums'] },
   label: { marginTop: spacing.md, marginLeft: spacing.xs },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  stats: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
-  stat: { flex: 1, gap: 2, padding: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
-  track: { height: 6, borderRadius: 3, backgroundColor: colors.surfaceMuted, marginTop: spacing.md, overflow: 'hidden' },
-  trackFill: { height: '100%', borderRadius: 3, backgroundColor: colors.primary },
-  cardFooter: { marginTop: spacing.sm },
   pastRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.lg },
 });

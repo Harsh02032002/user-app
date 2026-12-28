@@ -21,9 +21,23 @@ import {
   ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, elevation, formatPrice, orderStatusColors, radius, sizes, spacing, type, fonts } from '../../theme';
+import { colors, elevation, formatPrice, gradients, orderStatusColors, radius, sizes, spacing, type, fonts } from '../../theme';
+
+const triggerSelectionHaptic = () => {
+  if (Platform.OS !== 'web') {
+    Haptics.selectionAsync().catch(() => {});
+  }
+};
+
+const triggerTapHaptic = () => {
+  if (Platform.OS !== 'web') {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  }
+};
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -50,18 +64,18 @@ export const Skeleton: React.FC<{ width?: ViewStyle['width']; height?: number; r
   radius: r = radius.sm,
   style,
 }) => {
-  const opacity = useRef(new Animated.Value(0.5)).current;
+  const opacity = useRef(new Animated.Value(0.4)).current;
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(opacity, { toValue: 1, duration: 700, useNativeDriver: true }),
-        Animated.timing(opacity, { toValue: 0.5, duration: 700, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.8, duration: 700, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.4, duration: 700, useNativeDriver: true }),
       ]),
     );
     loop.start();
     return () => loop.stop();
   }, [opacity]);
-  return <Animated.View style={[{ width, height, borderRadius: r, backgroundColor: colors.surfaceMuted, opacity }, style]} />;
+  return <Animated.View style={[{ width, height, borderRadius: r, backgroundColor: colors.muted, opacity }, style]} />;
 };
 
 /** Generic list skeleton: image block + two text lines */
@@ -132,9 +146,26 @@ export const Button: React.FC<ButtonProps> = ({
   const tone = buttonTone(variant);
   const inactive = disabled || loading;
   const isFilled = variant === 'primary' || variant === 'destructive' || variant === 'success';
+  const useBrandGradient = variant === 'primary' && !disabled;
+
+  const content = loading ? (
+    <ActivityIndicator size="small" color={tone.fg} />
+  ) : (
+    <>
+      {icon ? <Ionicons name={icon} size={size === 'sm' ? 16 : 18} color={tone.fg} /> : null}
+      <Text style={[styles.buttonText, size === 'sm' && styles.buttonTextSm, { color: tone.fg }, textStyle]} numberOfLines={1}>
+        {title}
+      </Text>
+      {iconRight ? <Ionicons name={iconRight} size={size === 'sm' ? 16 : 18} color={tone.fg} /> : null}
+    </>
+  );
+
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        if (!inactive) triggerTapHaptic();
+        onPress();
+      }}
       disabled={inactive}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || title}
@@ -142,24 +173,26 @@ export const Button: React.FC<ButtonProps> = ({
       style={({ pressed }) => [
         styles.button,
         size === 'sm' && styles.buttonSm,
-        { backgroundColor: tone.bg, borderColor: tone.border },
+        !useBrandGradient && { backgroundColor: tone.bg, borderColor: tone.border },
+        useBrandGradient && styles.buttonGradientWrap,
         variant === 'tertiary' && styles.buttonTertiary,
         fullWidth && { alignSelf: 'stretch' },
-        pressed && !inactive && (isFilled ? { backgroundColor: variant === 'primary' ? colors.primaryPressed : tone.bg, opacity: variant === 'primary' ? 1 : 0.9 } : { backgroundColor: colors.primarySoft }),
+        pressed && !inactive && (isFilled ? { opacity: 0.92, transform: [{ scale: 0.985 }] } : { backgroundColor: colors.primarySoft }),
         disabled && (variant === 'primary' ? { backgroundColor: colors.primaryDisabled, borderColor: colors.primaryDisabled } : { opacity: 0.45 }),
         style,
       ]}
     >
-      {loading ? (
-        <ActivityIndicator size="small" color={tone.fg} />
+      {useBrandGradient ? (
+        <LinearGradient
+          colors={[...gradients.primary]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={[styles.buttonGradientInner, size === 'sm' && styles.buttonSm]}
+        >
+          {content}
+        </LinearGradient>
       ) : (
-        <>
-          {icon ? <Ionicons name={icon} size={size === 'sm' ? 16 : 18} color={tone.fg} /> : null}
-          <Text style={[styles.buttonText, size === 'sm' && styles.buttonTextSm, { color: tone.fg }, textStyle]} numberOfLines={1}>
-            {title}
-          </Text>
-          {iconRight ? <Ionicons name={iconRight} size={size === 'sm' ? 16 : 18} color={tone.fg} /> : null}
-        </>
+        content
       )}
     </Pressable>
   );
@@ -311,7 +344,7 @@ const toneColors = (tone: Tone) => {
     case 'warning': return { bg: colors.warningSoft, fg: colors.warningStrong };
     case 'danger':
     case 'error': return { bg: colors.dangerSoft, fg: colors.danger };
-    case 'info': return { bg: colors.infoSoft, fg: colors.info };
+    case 'info': return { bg: colors.infoSoft, fg: colors.infoStrong };
     default: return { bg: colors.surfaceMuted, fg: colors.textSecondary };
   }
 };
@@ -351,10 +384,18 @@ export const Chip: React.FC<{
   style?: StyleProp<ViewStyle>;
 }> = ({ label, selected, onPress, icon, count, style }) => (
   <TouchableOpacity
-    onPress={onPress}
+    onPress={
+      onPress
+        ? () => {
+            triggerSelectionHaptic();
+            onPress();
+          }
+        : undefined
+    }
     activeOpacity={0.8}
     accessibilityRole="button"
     accessibilityState={{ selected: !!selected }}
+    hitSlop={{ top: 4, bottom: 4 }}
     style={[styles.chip, selected && styles.chipSelected, style]}
   >
     {icon ? <Ionicons name={icon} size={14} color={selected ? colors.textInverse : colors.textSecondary} /> : null}
@@ -379,7 +420,7 @@ export const SegmentedControl = <K extends string>({
   onChange,
   style,
 }: {
-  options: { key: K; label: string }[];
+  options: { key: K; label: string; icon?: IconName }[];
   value: K;
   onChange: (key: K) => void;
   style?: StyleProp<ViewStyle>;
@@ -390,12 +431,16 @@ export const SegmentedControl = <K extends string>({
       return (
         <TouchableOpacity
           key={o.key}
-          onPress={() => onChange(o.key)}
+          onPress={() => {
+            if (!active) triggerSelectionHaptic();
+            onChange(o.key);
+          }}
           activeOpacity={0.8}
           accessibilityRole="tab"
           accessibilityState={{ selected: active }}
           style={[styles.segment, active && styles.segmentActive]}
         >
+          {o.icon ? <Ionicons name={o.icon} size={15} color={active ? colors.primary : colors.textSecondary} /> : null}
           <Text style={[styles.segmentText, active && styles.segmentTextActive]} numberOfLines={1}>{o.label}</Text>
         </TouchableOpacity>
       );
@@ -563,15 +608,27 @@ interface RatingProps {
   size?: number;
   showValue?: boolean;
   count?: number;
+  pill?: boolean;
 }
 
-export const Rating: React.FC<RatingProps> = ({ rating, size = 14, showValue = true, count }) => (
-  <View style={styles.ratingContainer}>
-    <Ionicons name="star" size={size} color={colors.rating} />
-    {showValue ? <Text style={styles.ratingText}>{Number(rating || 0).toFixed(1)}</Text> : null}
-    {count ? <Text style={[type.caption, { marginLeft: 2 }]}>({count})</Text> : null}
-  </View>
-);
+export const Rating: React.FC<RatingProps> = ({ rating, size = 14, showValue = true, count, pill = false }) => {
+  if (pill) {
+    return (
+      <View style={styles.ratingPill}>
+        <Text style={styles.ratingPillText}>{Number(rating || 0).toFixed(1)}</Text>
+        <Ionicons name="star" size={10} color={colors.white} />
+        {count ? <Text style={styles.ratingPillCount}>({count})</Text> : null}
+      </View>
+    );
+  }
+  return (
+    <View style={styles.ratingContainer}>
+      <Ionicons name="star" size={size} color={colors.rating} />
+      {showValue ? <Text style={styles.ratingText}>{Number(rating || 0).toFixed(1)}</Text> : null}
+      {count ? <Text style={[type.caption, { marginLeft: 2 }]}>({count})</Text> : null}
+    </View>
+  );
+};
 
 interface PriceProps {
   amount: number;
@@ -629,17 +686,37 @@ export const QuantityStepper: React.FC<{
   size?: 'md' | 'sm';
 }> = ({ quantity, onIncrement, onDecrement, disabled, size = 'md' }) => (
   <View style={[styles.stepper, size === 'sm' && styles.stepperSm, disabled && { opacity: 0.5 }]}>
-    <TouchableOpacity onPress={onDecrement} disabled={disabled} style={styles.stepperBtn} accessibilityLabel="Decrease quantity" hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
-      <Ionicons name={quantity <= 1 ? 'trash-outline' : 'remove'} size={16} color={colors.primary} />
+    <TouchableOpacity
+      onPress={() => {
+        triggerTapHaptic();
+        onDecrement();
+      }}
+      disabled={disabled}
+      style={styles.stepperBtn}
+      accessibilityRole="button"
+      accessibilityLabel="Decrease quantity"
+      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+    >
+      <Ionicons name={quantity <= 1 ? 'trash-outline' : 'remove'} size={15} color={colors.white} />
     </TouchableOpacity>
     <Text style={styles.stepperValue}>{quantity}</Text>
-    <TouchableOpacity onPress={onIncrement} disabled={disabled} style={styles.stepperBtn} accessibilityLabel="Increase quantity" hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
-      <Ionicons name="add" size={16} color={colors.primary} />
+    <TouchableOpacity
+      onPress={() => {
+        triggerTapHaptic();
+        onIncrement();
+      }}
+      disabled={disabled}
+      style={styles.stepperBtn}
+      accessibilityRole="button"
+      accessibilityLabel="Increase quantity"
+      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+    >
+      <Ionicons name="add" size={16} color={colors.white} />
     </TouchableOpacity>
   </View>
 );
 
-/** Compact "ADD" button that turns into a stepper once the item is in the cart */
+/** Compact Swiggy/Zomato "ADD" button that turns into a filled red stepper once in cart */
 export const AddToCartButton: React.FC<{
   quantity: number;
   onAdd: () => void;
@@ -651,8 +728,12 @@ export const AddToCartButton: React.FC<{
     <QuantityStepper quantity={quantity} onIncrement={onIncrement} onDecrement={onDecrement} disabled={disabled} size="sm" />
   ) : (
     <TouchableOpacity
-      onPress={onAdd}
+      onPress={() => {
+        triggerTapHaptic();
+        onAdd();
+      }}
       disabled={disabled}
+      activeOpacity={0.85}
       style={[styles.addButton, disabled && styles.addButtonDisabled]}
       accessibilityRole="button"
       accessibilityLabel={disabled ? 'Unavailable' : 'Add to cart'}
@@ -719,17 +800,33 @@ const styles = StyleSheet.create({
   button: {
     height: sizes.buttonHeight,
     paddingHorizontal: spacing.xl,
-    borderRadius: radius.md,
+    borderRadius: radius.md + 2,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
   },
-  buttonSm: { height: sizes.buttonHeightSm, paddingHorizontal: spacing.md, borderRadius: radius.sm },
+  buttonGradientWrap: {
+    paddingHorizontal: 0,
+    borderWidth: 0,
+    // No overflow: 'hidden' here, iOS would clip the brand shadow; the gradient rounds itself
+    ...elevation.brand,
+  },
+  buttonGradientInner: {
+    flex: 1,
+    alignSelf: 'stretch',
+    borderRadius: radius.md + 2,
+    paddingHorizontal: spacing.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+  },
+  buttonSm: { height: sizes.buttonHeightSm, paddingHorizontal: spacing.md, borderRadius: radius.sm + 2 },
   buttonTertiary: { paddingHorizontal: spacing.sm },
-  buttonText: { fontSize: 15, lineHeight: 20, fontFamily: fonts.semiBold },
-  buttonTextSm: { fontSize: 13, fontFamily: fonts.regular, lineHeight: 18 },
+  buttonText: { fontSize: 15, lineHeight: 20, fontFamily: fonts.bold },
+  buttonTextSm: { fontSize: 13, fontFamily: fonts.semiBold, lineHeight: 18 },
 
   iconButton: { width: sizes.iconButton, height: sizes.iconButton, borderRadius: sizes.iconButton / 2, alignItems: 'center', justifyContent: 'center' },
   iconButtonFilled: { backgroundColor: colors.surfaceMuted, width: 36, height: 36, borderRadius: 18 },
@@ -746,17 +843,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm + 2,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.inputFill,
     borderRadius: radius.md,
-    borderWidth: 1,
+    borderWidth: 1.25,
     borderColor: colors.border,
     paddingHorizontal: spacing.md + 2,
   },
   inputWrapperMultiline: { alignItems: 'flex-start', paddingVertical: spacing.md },
-  inputFocused: { borderColor: colors.primary },
+  inputFocused: { borderColor: colors.primary, backgroundColor: colors.surfaceRaised },
   inputError: { borderColor: colors.danger },
   inputDisabled: { backgroundColor: colors.surfaceMuted },
-  input: { flex: 1, fontSize: 15, fontFamily: fonts.regular, color: colors.text, paddingVertical: Platform.OS === 'ios' ? spacing.md : spacing.sm },
+  input: { flex: 1, minWidth: 0, fontSize: 15, fontFamily: fonts.regular, color: colors.text, paddingVertical: Platform.OS === 'ios' ? spacing.md : spacing.sm },
   inputMultiline: { minHeight: 88, textAlignVertical: 'top', paddingVertical: 0 },
   inputMessageRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.xs + 2 },
   errorText: { ...type.caption, color: colors.danger },
@@ -789,8 +886,8 @@ const styles = StyleSheet.create({
   chipCountText: { fontSize: 11, fontFamily: fonts.bold, color: colors.textSecondary },
 
   segmented: { flexDirection: 'row', backgroundColor: colors.surfaceMuted, borderRadius: radius.md, padding: 4 },
-  segment: { flex: 1, height: 36, borderRadius: radius.sm + 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.sm },
-  segmentActive: { backgroundColor: colors.surface, ...elevation.card },
+  segment: { flex: 1, height: 38, borderRadius: radius.sm + 1, flexDirection: 'row', gap: 5, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs },
+  segmentActive: { backgroundColor: colors.surfaceRaised, ...elevation.card },
   segmentText: { ...type.label, color: colors.textSecondary },
   segmentTextActive: { color: colors.text },
 
@@ -814,6 +911,18 @@ const styles = StyleSheet.create({
 
   ratingContainer: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   ratingText: { ...type.label, color: colors.text },
+  ratingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 3,
+    backgroundColor: colors.successStrong,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: radius.xs,
+  },
+  ratingPillText: { fontFamily: fonts.bold, fontSize: 11, lineHeight: 14, color: colors.white, fontVariant: ['tabular-nums'] },
+  ratingPillCount: { fontFamily: fonts.medium, fontSize: 10, lineHeight: 14, color: 'rgba(255,255,255,0.85)' },
 
   priceContainer: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
   originalPrice: { color: colors.textTertiary, textDecorationLine: 'line-through' },
@@ -823,18 +932,18 @@ const styles = StyleSheet.create({
 
   stepper: {
     height: 36, minWidth: 96, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    borderRadius: radius.sm, borderWidth: 1, borderColor: colors.primaryBorder, backgroundColor: colors.primarySoft, paddingHorizontal: 4,
+    borderRadius: radius.sm + 2, backgroundColor: colors.primary, paddingHorizontal: 4, ...elevation.card,
   },
-  stepperSm: { height: 32, minWidth: 88 },
+  stepperSm: { height: 34, minWidth: 86 },
   stepperBtn: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
-  stepperValue: { ...type.label, color: colors.primary, minWidth: 20, textAlign: 'center' },
+  stepperValue: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 18, color: colors.white, minWidth: 22, textAlign: 'center', fontVariant: ['tabular-nums'] },
 
   addButton: {
-    height: 32, minWidth: 88, paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2,
-    borderRadius: radius.sm, borderWidth: 1, borderColor: colors.primaryBorder, backgroundColor: colors.surface,
+    height: 34, minWidth: 86, paddingHorizontal: spacing.sm + 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2,
+    borderRadius: radius.sm + 2, borderWidth: 1.5, borderColor: colors.primary, backgroundColor: colors.surfaceRaised, ...elevation.card,
   },
   addButtonDisabled: { borderColor: colors.border, backgroundColor: colors.surfaceMuted },
-  addButtonText: { fontSize: 13, fontFamily: fonts.bold, color: colors.primary, letterSpacing: 0.3 },
+  addButtonText: { fontSize: 13, fontFamily: fonts.heavy, color: colors.primary, letterSpacing: 0.6 },
 
   stickyFooter: {
     backgroundColor: colors.surface, paddingHorizontal: spacing.screen, paddingTop: spacing.md,

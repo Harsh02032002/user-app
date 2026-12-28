@@ -1,11 +1,12 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
+import { useRoute, RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../../navigation/RootNavigator';
 import { Button, Card, Divider, ScreenHeader } from '../../components/common';
-import { colors, spacing, type as typo } from '../../theme';
+import { colors, gradients, radius, spacing, type as typo } from '../../theme';
 
 type StaticPageScreenRouteProp = RouteProp<RootStackParamList, 'StaticPage'>;
 
@@ -16,7 +17,6 @@ interface Section {
 }
 
 export default function StaticPageScreen() {
-  const navigation = useNavigation();
   const route = useRoute<StaticPageScreenRouteProp>();
   const { type } = route.params;
 
@@ -151,13 +151,13 @@ export default function StaticPageScreen() {
       <ScreenHeader title={config.title} />
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.hero}>
+        <LinearGradient colors={[...gradients.primary]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
           <View style={styles.heroIcon}>
             <Ionicons name={(config as any).icon || 'information-circle'} size={28} color={colors.primary} />
           </View>
-          <Text style={[typo.title, { textAlign: 'center' }]}>{config.title}</Text>
-          <Text style={[typo.caption, { textAlign: 'center' }]}>Last updated: April 2024</Text>
-        </View>
+          <Text style={[typo.title, { textAlign: 'center', color: colors.white }]}>{config.title}</Text>
+          {['privacy', 'terms', 'refund'].includes(type) ? <Text style={[typo.caption, { textAlign: 'center', color: 'rgba(255,255,255,0.88)' }]}>Last updated: April 2024</Text> : null}
+        </LinearGradient>
 
         <Card padded={false}>
           {config.sections.map((section: Section, index: number) => (
@@ -201,8 +201,8 @@ export default function StaticPageScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.canvas },
   scroll: { padding: spacing.screen, paddingBottom: spacing.xxxl },
-  hero: { alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xl },
-  heroIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.sm },
+  hero: { alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.xxl, borderRadius: radius.xl, marginBottom: spacing.lg },
+  heroIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.sm },
   section: { padding: spacing.lg, gap: spacing.sm },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
 });

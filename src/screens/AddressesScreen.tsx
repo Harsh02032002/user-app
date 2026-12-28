@@ -93,12 +93,12 @@ export default function AddressesScreen() {
   const renderAddressItem = ({ item }: { item: SavedAddress }) => {
     const label = item.label || 'other';
     return (
-      <Card>
+      <Card style={item.isDefault ? styles.defaultCard : undefined}>
         <View style={styles.cardTop}>
           <View style={styles.labelIcon}>
             <Ionicons name={LABEL_ICON[label] || 'location-outline'} size={18} color={colors.primary} />
           </View>
-          <Text style={[type.subheading, { flex: 1, textTransform: 'capitalize' }]}>{label}</Text>
+          <Text style={[type.heading, { flex: 1, textTransform: 'capitalize' }]}>{label}</Text>
           {item.isDefault ? <Badge text="Default" variant="success" /> : null}
         </View>
         {item.contactName || item.phone ? (
@@ -108,18 +108,18 @@ export default function AddressesScreen() {
         {item.street || item.landmark ? <Text style={type.caption}>{[item.street, item.landmark].filter(Boolean).join(', ')}</Text> : null}
         <Text style={type.caption}>{item.city}, {item.state} {item.pincode}</Text>
         <View style={styles.actions}>
-          <TouchableOpacity style={styles.action} onPress={() => navigation.navigate('AddAddress', { edit: true, addressId: item._id })} disabled={busyId === item._id}>
+          <TouchableOpacity style={styles.action} accessibilityRole="button" onPress={() => navigation.navigate('AddAddress', { edit: true, addressId: item._id })} disabled={busyId === item._id}>
             <Ionicons name="create-outline" size={16} color={colors.primary} />
             <Text style={[type.label, { color: colors.primary }]}>Edit</Text>
           </TouchableOpacity>
           {!item.isDefault ? (
-            <TouchableOpacity style={styles.action} onPress={() => setDefault(item)} disabled={busyId === item._id}>
+            <TouchableOpacity style={styles.action} accessibilityRole="button" onPress={() => setDefault(item)} disabled={busyId === item._id}>
               <Ionicons name="checkmark-circle-outline" size={16} color={colors.textSecondary} />
               <Text style={[type.label, { color: colors.textSecondary }]}>Set as default</Text>
             </TouchableOpacity>
           ) : null}
           <View style={{ flex: 1 }} />
-          <TouchableOpacity style={styles.action} onPress={() => deleteAddress(item)} disabled={busyId === item._id} accessibilityLabel="Delete address">
+          <TouchableOpacity style={styles.action} accessibilityRole="button" onPress={() => deleteAddress(item)} disabled={busyId === item._id} accessibilityLabel="Delete address">
             <Ionicons name="trash-outline" size={16} color={colors.danger} />
           </TouchableOpacity>
         </View>
@@ -155,8 +155,9 @@ export default function AddressesScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.canvas },
   list: { padding: spacing.screen, gap: spacing.md, paddingBottom: spacing.xxl },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  labelIcon: { width: 32, height: 32, borderRadius: radius.sm, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  defaultCard: { borderWidth: 1.5, borderColor: colors.success },
+  labelIcon: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  action: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36 },
 });

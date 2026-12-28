@@ -12,6 +12,7 @@ const ICONS: Record<string, React.ComponentProps<typeof Ionicons>['name']> = {
   delivery: 'bicycle-outline',
   delivery_update: 'bicycle-outline',
   wallet: 'wallet-outline',
+  subscription: 'calendar-outline',
   system: 'information-circle-outline',
 };
 
@@ -92,7 +93,7 @@ export default function NotificationsScreen() {
   const unread = notifications.filter((n) => !n.isRead).length;
 
   const renderNotification = ({ item }: { item: any }) => (
-    <TouchableOpacity style={styles.row} onPress={() => openNotification(item)} activeOpacity={0.7} accessibilityRole="button">
+    <TouchableOpacity style={[styles.row, !item.isRead && styles.rowUnread]} onPress={() => openNotification(item)} activeOpacity={0.7} accessibilityRole="button">
       <View style={[styles.icon, !item.isRead && styles.iconUnread]}>
         <Ionicons name={ICONS[item.type] || 'notifications-outline'} size={18} color={item.isRead ? colors.textSecondary : colors.primary} />
       </View>
@@ -104,8 +105,8 @@ export default function NotificationsScreen() {
         <Text style={[type.small, { color: colors.textSecondary, marginTop: 2 }]} numberOfLines={3}>{item.message}</Text>
       </View>
       {!item.isRead ? <View style={styles.unreadDot} /> : null}
-      <TouchableOpacity onPress={() => deleteNotification(item._id)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel="Delete notification">
-        <Ionicons name="close" size={16} color={colors.textTertiary} />
+      <TouchableOpacity onPress={() => deleteNotification(item._id)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityRole="button" accessibilityLabel="Delete notification">
+        <Ionicons name="close" size={18} color={colors.textSecondary} />
       </TouchableOpacity>
     </TouchableOpacity>
   );
@@ -133,7 +134,7 @@ export default function NotificationsScreen() {
           renderItem={renderNotification}
           keyExtractor={(item) => item._id}
           contentContainerStyle={notifications.length ? styles.list : { flexGrow: 1 }}
-          ItemSeparatorComponent={() => <Divider inset={spacing.screen + 36 + spacing.md} />}
+          ItemSeparatorComponent={() => <Divider inset={spacing.screen + 40 + spacing.md} />}
           onRefresh={() => { setRefreshing(true); fetchNotifications(); }}
           refreshing={refreshing}
           ListEmptyComponent={
@@ -146,10 +147,11 @@ export default function NotificationsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.surface },
+  container: { flex: 1, backgroundColor: colors.canvas },
   list: { paddingBottom: spacing.xxxl },
+  rowUnread: { backgroundColor: colors.surfaceRaised },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, paddingHorizontal: spacing.screen, paddingVertical: spacing.lg },
-  icon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
+  icon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
   iconUnread: { backgroundColor: colors.primarySoft },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary, marginTop: 6 },

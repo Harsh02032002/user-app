@@ -45,21 +45,27 @@ export default function SignInScreen() {
   return (
     <AuthLayout
       title="Welcome back"
-      subtitle="Sign in to order delicious food"
+      subtitle="Sign in to order fresh home-cooked dabbas"
+      badge="Fast & Secure Sign In"
       footer={
-        <Text style={styles.footerText}>
-          Don't have an account?{' '}
-          <Text style={styles.link} onPress={() => navigation.navigate('Register', { phone: '' })} accessibilityRole="link">
-            Sign up
+        <View style={styles.footerWrap}>
+          <Text style={styles.footerText}>
+            Don't have an account?{' '}
+            <Text style={styles.link} onPress={() => navigation.navigate('Register', { phone: '' })} accessibilityRole="link">
+              Sign up
+            </Text>
           </Text>
-        </Text>
+          <Text style={styles.legalText}>
+            By continuing, you agree to our Terms of Service & Privacy Policy.
+          </Text>
+        </View>
       }
     >
       {formError ? <Notice tone="danger" message={formError} style={{ marginBottom: spacing.lg }} /> : null}
       <Input
         label="Email"
         icon="mail-outline"
-        placeholder="Enter your email"
+        placeholder="name@example.com"
         keyboardType="email-address"
         autoCapitalize="none"
         autoComplete="email"
@@ -85,19 +91,38 @@ export default function SignInScreen() {
       />
       <View style={styles.forgotRow}>
         <TouchableOpacity
-          onPress={() => Toast.show({ type: 'info', text1: 'Reset password', text2: 'Please use the Dabba Nation website to reset your password.' })}
+          onPress={() => Toast.show({ type: 'info', text1: 'Reset password', text2: 'Use OTP Login below or reset your password on dabbanation.in.' })}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
           <Text style={styles.link}>Forgot password?</Text>
         </TouchableOpacity>
       </View>
-      <Button title="Sign in" onPress={handleLogin} loading={loading} fullWidth />
+      <Button title="Sign in" iconRight="arrow-forward" onPress={handleLogin} loading={loading} fullWidth />
+
+      <View style={styles.orRow}>
+        <View style={styles.orLine} />
+        <Text style={styles.orText}>OR</Text>
+        <View style={styles.orLine} />
+      </View>
+
+      <Button
+        title="Sign in with Phone / OTP"
+        variant="secondary"
+        icon="chatbubble-ellipses-outline"
+        onPress={() => navigation.navigate('Login')}
+        fullWidth
+      />
     </AuthLayout>
   );
 }
 
 const styles = StyleSheet.create({
   forgotRow: { alignItems: 'flex-end', marginBottom: spacing.xl },
+  orRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginVertical: spacing.lg },
+  orLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.borderStrong },
+  orText: { ...type.overline, fontSize: 10 },
+  footerWrap: { alignItems: 'center', gap: spacing.sm },
   footerText: { ...type.small, color: colors.textSecondary },
+  legalText: { ...type.caption, textAlign: 'center', color: colors.textTertiary },
   link: { ...type.label, color: colors.primary },
 });

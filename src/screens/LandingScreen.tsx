@@ -15,6 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/RootNavigator';
@@ -142,6 +143,9 @@ export default function LandingScreen() {
   };
 
   const handleSelectType = async (type: string) => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
     await AsyncStorage.setItem('preferredFoodType', type);
     if (user) {
       // Already logged in, go back to home
@@ -153,6 +157,9 @@ export default function LandingScreen() {
   };
 
   const handleBrowseAll = async () => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
     await AsyncStorage.setItem('preferredFoodType', 'all');
     if (user) {
       navigation.navigate('MainTabs');
@@ -250,6 +257,20 @@ export default function LandingScreen() {
                 From the warmth of a <Text style={styles.heroSubStrong}>Home Kitchen</Text> to the bold flavors of your{' '}
                 <Text style={styles.heroSubStrong}>Favorite Bistro</Text>
               </Text>
+
+              {/* TRUST PILLS */}
+              <View style={styles.trustRow}>
+                {[
+                  { icon: 'shield-checkmark-outline' as const, label: 'Hygienic Kitchens' },
+                  { icon: 'calendar-outline' as const, label: 'Monthly Dabbas' },
+                  { icon: 'bicycle-outline' as const, label: 'Live Tracking' },
+                ].map((t) => (
+                  <View key={t.label} style={styles.trustPill}>
+                    <Ionicons name={t.icon} size={12} color="#FFE7A8" />
+                    <Text style={styles.trustText}>{t.label}</Text>
+                  </View>
+                ))}
+              </View>
             </SafeAreaView>
           </LinearGradient>
 
@@ -388,6 +409,29 @@ const styles = StyleSheet.create({
     maxWidth: 320,
   },
   heroSubStrong: { fontFamily: fonts.bold, color: colors.white },
+  trustRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.lg,
+  },
+  trustPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(48, 37, 29, 0.24)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  trustText: {
+    fontFamily: fonts.semiBold,
+    fontSize: 11,
+    lineHeight: 14,
+    color: colors.white,
+  },
 
   // Kitchen cards
   section: { paddingHorizontal: spacing.screen, marginTop: spacing.xxl },

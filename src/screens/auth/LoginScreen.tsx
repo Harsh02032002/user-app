@@ -1,27 +1,32 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  Image,
-  KeyboardAvoidingView,
   Platform,
-  ActivityIndicator,
-  ScrollView,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
+import * as Haptics from 'expo-haptics';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../navigation/RootNavigator';
 import { useAuth } from '../../context/AuthContext';
-import { Feather, Ionicons } from '@expo/vector-icons';
-import { colors, elevation, fonts, gradients, radius, spacing, surfaces, type } from '../../theme';
-import { LinearGradient } from 'expo-linear-gradient';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { AuthLayout } from '../../components/auth/AuthLayout';
+import { Button, Input, SegmentedControl } from '../../components/common';
+import { colors, fonts, radius, spacing, type } from '../../theme';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Login'>;
+
+const OTP_LENGTH = 6;
+
+/** Pasted numbers often carry +91 or a leading 0: keep the 10-digit mobile number */
+const normalizePhoneInput = (value: string) => {
+  const digits = value.replace(/\D/g, '');
+  if (digits.length > 10 && (digits.startsWith('91') || digits.startsWith('0'))) return digits.slice(-10);
+  return digits.slice(0, 10);
+};
 
 export default function LoginScreen() {
   const navigation = useNavigation<NavigationProp>();
@@ -31,32 +36,27 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [loginMode, setLoginMode] = useState<'password' | 'otp'>('password');
   const [otpStep, setOtpStep] = useState(false);
-  const [otp, setOtp] = useState('');
+  const [otpDigits, setOtpDigits] = useState<string[]>(Array(OTP_LENGTH).fill(''));
   const [otpInfo, setOtpInfo] = useState<{ maskedEmail?: string; maskedPhone?: string }>({});
-  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const otpRefs = useRef<(TextInput | null)[]>([]);
 
-  const normalizePhoneInput = (value: string) => {
-    const digits = value.replace(/\D/g, '');
-    if (digits.length > 10 && digits.startsWith('91')) return digits.slice(-10);
-    if (digits.length > 10 && digits.startsWith('0')) return digits.slice(-10);
-    return digits.slice(0, 10);
-  };
+  const otp = otpDigits.join('');
+  const isPhone = loginMethod === 'phone';
 
   const handleRequestOtp = async () => {
-    const trimmed = identifier.trim();
-    if (!trimmed) {
+    if (!identifier.trim()) {
       Toast.show({
         type: 'error',
         text1: 'Required',
-        text2: loginMethod === 'phone' ? 'Please enter your 10-digit Phone Number' : 'Please enter your Email Address',
+        text2: isPhone ? 'Please enter your 10-digit phone number' : 'Please enter your email address',
       });
       return;
     }
-    if (loginMethod === 'phone' && trimmed.replace(/\D/g, '').length !== 10) {
+    if (isPhone && identifier.length !== 10) {
       Toast.show({
         type: 'error',
-        text1: 'Invalid Phone Number',
+        text1: 'Invalid phone number',
         text2: 'Please enter a valid 10-digit mobile number',
       });
       return;
@@ -73,18 +73,19 @@ export default function LoginScreen() {
     setLoading(true);
     try {
       const res = await sendLoginOtp(
-        trimmed,
+        identifier.trim(),
         loginMode === 'password' ? password : undefined
       );
       setOtpInfo({
         maskedEmail: res?.maskedEmail,
         maskedPhone: res?.maskedPhone,
       });
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
       setOtpStep(true);
       Toast.show({
         type: 'success',
         text1: 'OTP Sent!',
-        text2: res?.message || '6-digit OTP sent to your registered Email',
+        text2: res?.message || '6-digit OTP sent to your registered email',
       });
     } catch (error: any) {
       Toast.show({
@@ -97,8 +98,8 @@ export default function LoginScreen() {
     }
   };
 
-  const handleVerifyOtp = async () => {
-    if (!otp || otp.trim().length < 6) {
+  const handleVerifyOtp = async (codeToVerify = otp) => {
+    if (!codeToVerify || codeToVerify.trim().length < OTP_LENGTH) {
       Toast.show({
         type: 'error',
         text1: 'Required',
@@ -109,7 +110,10 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
-      await verifyLoginOtp(identifier.trim(), otp.trim());
+      await verifyLoginOtp(identifier.trim(), codeToVerify.trim());
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
       Toast.show({
         type: 'success',
         text1: 'Welcome Back!',
@@ -121,6 +125,9 @@ export default function LoginScreen() {
         text1: 'OTP Verification Failed',
         text2: error.message || 'Invalid or expired OTP',
       });
+      // Same recovery as OtpScreen: clear the wrong code and start over from the first box
+      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      otpRefs.current[0]?.focus();
     } finally {
       setLoading(false);
     }
@@ -136,7 +143,7 @@ export default function LoginScreen() {
       Toast.show({
         type: 'success',
         text1: 'OTP Resent!',
-        text2: res?.message || 'New 6-digit OTP sent to your Email & Phone',
+        text2: res?.message || 'New 6-digit OTP sent to your registered email',
       });
     } catch (error: any) {
       Toast.show({
@@ -149,467 +156,213 @@ export default function LoginScreen() {
     }
   };
 
+  const handleDigitChange = (val: string, idx: number) => {
+    const clean = val.replace(/\D/g, '');
+    if (clean.length > 1) {
+      const next = clean.slice(0, OTP_LENGTH).split('');
+      const filled = [...next, ...Array(OTP_LENGTH - next.length).fill('')];
+      setOtpDigits(filled);
+      otpRefs.current[Math.min(next.length, OTP_LENGTH - 1)]?.focus();
+      if (next.length === OTP_LENGTH) handleVerifyOtp(next.join(''));
+      return;
+    }
+    const next = [...otpDigits];
+    next[idx] = clean;
+    setOtpDigits(next);
+    if (clean && idx < OTP_LENGTH - 1) otpRefs.current[idx + 1]?.focus();
+    if (idx === OTP_LENGTH - 1 && clean && next.join('').length === OTP_LENGTH) {
+      handleVerifyOtp(next.join(''));
+    }
+  };
+
+  const handleDigitKeyPress = (e: any, idx: number) => {
+    if (e.nativeEvent.key === 'Backspace' && !otpDigits[idx] && idx > 0) {
+      otpRefs.current[idx - 1]?.focus();
+    }
+  };
+
+  const otpDestination = [otpInfo.maskedEmail, otpInfo.maskedPhone].filter(Boolean).join(' & ') || 'your registered email';
+
   return (
-    <View style={styles.container}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.keyboardView}
-      >
-        <ScrollView 
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          {/* Brand hero — same as Landing and the shared AuthLayout */}
-          <LinearGradient colors={gradients.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
-            <Image source={require('../../../assets/images/hero-bg.jpg')} style={styles.heroTexture} resizeMode="cover" />
-            <SafeAreaView edges={['top']} style={styles.heroInner}>
-              <View style={styles.heroTopRow}>
-                <TouchableOpacity
-                  style={styles.backButton}
-                  onPress={() => navigation.navigate('Landing' as any)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Back to Home"
-                >
-                  <Feather name="arrow-left" size={18} color={colors.white} />
-                </TouchableOpacity>
-                <View style={styles.logoContainer}>
-                  <Image source={require('../../../assets/images/logo.png')} style={styles.logoImage} resizeMode="cover" />
-                  <Text style={styles.brandName}>Dabba Nation</Text>
-                </View>
-                <View style={styles.backSpacer} />
-              </View>
+    <AuthLayout
+      title={otpStep ? 'Verify OTP' : 'Welcome back'}
+      badge={otpStep ? '2-Step Verification' : 'OTP & Password Login'}
+      subtitle={
+        otpStep
+          ? `Enter the 6-digit OTP sent to ${otpDestination}`
+          : 'Sign in with your email or phone number'
+      }
+      onBack={() => (otpStep ? setOtpStep(false) : navigation.navigate('Landing' as any))}
+      footer={
+        <Text style={styles.footerText}>
+          Don't have an account?{' '}
+          <Text
+            style={styles.link}
+            onPress={() => navigation.navigate('Register', { phone: '' })}
+            accessibilityRole="link"
+          >
+            Sign Up
+          </Text>
+        </Text>
+      }
+    >
+      {!otpStep ? (
+        <>
+          <SegmentedControl
+            options={[
+              { key: 'password', label: 'Password + OTP' },
+              { key: 'otp', label: 'Direct OTP' },
+            ]}
+            value={loginMode}
+            onChange={(mode) => setLoginMode(mode)}
+            style={{ marginBottom: spacing.xl }}
+          />
 
-              {/* Header Text */}
-              <Text style={styles.title}>{otpStep ? 'Verify OTP' : 'Welcome back'}</Text>
-              <Text style={styles.subtitle}>
-                {otpStep
-                  ? `Enter the 6-digit OTP sent to ${[otpInfo.maskedEmail, otpInfo.maskedPhone].filter(Boolean).join(' & ') || 'your Email & Phone'}`
-                  : 'Sign in with your Email or Phone Number'}
-              </Text>
-            </SafeAreaView>
-          </LinearGradient>
+          <SegmentedControl
+            options={[
+              { key: 'email', label: 'Email', icon: 'mail-outline' },
+              { key: 'phone', label: 'Phone number', icon: 'call-outline' },
+            ]}
+            value={loginMethod}
+            onChange={(method) => {
+              if (method === loginMethod) return;
+              setLoginMethod(method);
+              setIdentifier('');
+            }}
+            style={{ marginBottom: spacing.xl }}
+          />
 
-          {/* Form Section */}
-          <View style={styles.formContainer}>
-            {!otpStep ? (
-              <>
-                {/* Login Identifier Method Toggle (Email vs Phone Number) */}
-                <View style={[styles.modeToggleContainer, { marginBottom: 12 }]}>
-                  <TouchableOpacity
-                    style={[styles.modeTab, styles.methodTab, loginMethod === 'email' && styles.modeTabActive]}
-                    onPress={() => {
-                      setLoginMethod('email');
-                      setIdentifier('');
-                    }}
-                  >
-                    <Feather
-                      name="mail"
-                      size={15}
-                      color={loginMethod === 'email' ? colors.primary : colors.textSecondary}
-                    />
-                    <Text style={[styles.modeTabText, loginMethod === 'email' && styles.modeTabTextActive]}>
-                      Email
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.modeTab, styles.methodTab, loginMethod === 'phone' && styles.modeTabActive]}
-                    onPress={() => {
-                      setLoginMethod('phone');
-                      setIdentifier('');
-                    }}
-                  >
-                    <Feather
-                      name="phone"
-                      size={15}
-                      color={loginMethod === 'phone' ? colors.primary : colors.textSecondary}
-                    />
-                    <Text style={[styles.modeTabText, loginMethod === 'phone' && styles.modeTabTextActive]}>
-                      Phone Number
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+          <Input
+            key={loginMethod}
+            label={isPhone ? 'Phone number (+91)' : 'Email address'}
+            icon={isPhone ? 'call-outline' : 'mail-outline'}
+            placeholder={isPhone ? '10-digit mobile number' : 'name@example.com'}
+            value={identifier}
+            onChangeText={(v) => setIdentifier(isPhone ? normalizePhoneInput(v) : v)}
+            autoCapitalize="none"
+            autoComplete={isPhone ? 'tel' : 'email'}
+            keyboardType={isPhone ? 'phone-pad' : 'email-address'}
+            returnKeyType={loginMode === 'password' ? 'next' : 'go'}
+            onSubmitEditing={loginMode === 'otp' ? handleRequestOtp : undefined}
+          />
 
-                {/* Mode Toggle */}
-                <View style={styles.modeToggleContainer}>
-                  <TouchableOpacity
-                    style={[styles.modeTab, loginMode === 'password' && styles.modeTabActive]}
-                    onPress={() => setLoginMode('password')}
-                  >
-                    <Text style={[styles.modeTabText, loginMode === 'password' && styles.modeTabTextActive]}>
-                      Password + OTP
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.modeTab, loginMode === 'otp' && styles.modeTabActive]}
-                    onPress={() => setLoginMode('otp')}
-                  >
-                    <Text style={[styles.modeTabText, loginMode === 'otp' && styles.modeTabTextActive]}>
-                      Direct OTP Login
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+          {loginMode === 'password' ? (
+            <Input
+              label="Password"
+              icon="lock-closed-outline"
+              placeholder="Enter your password"
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              returnKeyType="go"
+              onSubmitEditing={handleRequestOtp}
+              style={{ marginBottom: spacing.sm }}
+            />
+          ) : null}
 
-                <View style={styles.inputGroup}>
-                  <Text style={styles.label}>
-                    {loginMethod === 'phone' ? 'Phone Number' : 'Email Address'}
-                  </Text>
-                  <View style={styles.inputWrapper}>
-                    {loginMethod === 'phone' ? (
-                      <>
-                        <Feather name="phone" size={17} color={colors.textTertiary} />
-                        <Text style={styles.countryCode}>+91</Text>
-                        <View style={styles.countryDivider} />
-                        <TextInput
-                          style={styles.input}
-                          placeholder="Enter 10-digit mobile number"
-                          value={identifier}
-                          onChangeText={(val) => setIdentifier(normalizePhoneInput(val))}
-                          keyboardType="phone-pad"
-                          maxLength={10}
-                          autoCapitalize="none"
-                          placeholderTextColor={colors.textTertiary}
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <Feather name="mail" size={18} color={colors.textTertiary} />
-                        <TextInput
-                          style={styles.input}
-                          placeholder="Enter your email address"
-                          value={identifier}
-                          onChangeText={setIdentifier}
-                          keyboardType="email-address"
-                          autoCapitalize="none"
-                          placeholderTextColor={colors.textTertiary}
-                        />
-                      </>
-                    )}
-                  </View>
-                </View>
-
-                {loginMode === 'password' && (
-                  <View style={styles.inputGroup}>
-                    <Text style={styles.label}>Password</Text>
-                    <View style={styles.inputWrapper}>
-                      <Feather name="lock" size={18} color={colors.textTertiary} />
-                      <TextInput
-                        style={styles.input}
-                        placeholder="Enter your password"
-                        value={password}
-                        onChangeText={setPassword}
-                        secureTextEntry={!showPassword}
-                        placeholderTextColor={colors.textTertiary}
-                      />
-                      <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
-                        <Feather name={showPassword ? 'eye-off' : 'eye'} size={18} color={colors.textTertiary} />
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                )}
-
-                <TouchableOpacity
-                  style={styles.forgotPasswordContainer}
-                  onPress={() =>
-                    Toast.show({
-                      type: 'info',
-                      text1: 'Tip',
-                      text2: 'Switch to "Direct OTP Login" above to sign in without a password!',
-                    })
-                  }
-                >
-                  <Text style={styles.forgotPasswordText}>Forgot password?</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.signInButton}
-                  onPress={handleRequestOtp}
-                  disabled={loading}
-                >
-                  {loading ? (
-                    <ActivityIndicator color={colors.white} />
-                  ) : (
-                    <Text style={styles.buttonText}>Continue & Send OTP</Text>
-                  )}
-                </TouchableOpacity>
-              </>
-            ) : (
-              <>
-                <View style={styles.inputGroup}>
-                  <Text style={styles.label}>6-Digit OTP (Sent via SMS & Email)</Text>
-                  <View style={styles.inputWrapper}>
-                    <Ionicons name="key-outline" size={18} color={colors.textTertiary} />
-                    <TextInput
-                      style={[styles.input, styles.otpInput]}
-                      placeholder="Enter 6-digit OTP"
-                      value={otp}
-                      onChangeText={(val) => setOtp(val.replace(/\D/g, '').slice(0, 6))}
-                      keyboardType="number-pad"
-                      maxLength={6}
-                      placeholderTextColor={colors.textTertiary}
-                    />
-                  </View>
-                </View>
-
-                <TouchableOpacity
-                  style={styles.signInButton}
-                  onPress={handleVerifyOtp}
-                  disabled={loading}
-                >
-                  {loading ? (
-                    <ActivityIndicator color={colors.white} />
-                  ) : (
-                    <Text style={styles.buttonText}>Verify OTP & Sign In</Text>
-                  )}
-                </TouchableOpacity>
-
-                <View style={styles.otpActionRow}>
-                  <TouchableOpacity
-                    onPress={() => {
-                      setOtpStep(false);
-                      setOtp('');
-                    }}
-                  >
-                    <Text style={styles.changeAccountText}>Change Email / Phone</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity onPress={handleResendOtp} disabled={loading}>
-                    <Text style={styles.resendOtpText}>Resend OTP</Text>
-                  </TouchableOpacity>
-                </View>
-              </>
-            )}
-
-          </View>
-
-          <View style={styles.registerLinkContainer}>
-            <Text style={styles.registerText}>Don't have an account? </Text>
-            <TouchableOpacity onPress={() => navigation.navigate('Register', { phone: '' })}>
-              <Text style={styles.registerLink}>Sign Up</Text>
+          <View style={styles.forgotRow}>
+            <TouchableOpacity
+              onPress={() =>
+                Toast.show({
+                  type: 'info',
+                  text1: 'Tip',
+                  text2: 'Switch to "Direct OTP" above to sign in without a password!',
+                })
+              }
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Text style={styles.link}>Forgot password?</Text>
             </TouchableOpacity>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </View>
+
+          <Button
+            title="Continue & Send OTP"
+            iconRight="arrow-forward"
+            onPress={handleRequestOtp}
+            loading={loading}
+            fullWidth
+          />
+        </>
+      ) : (
+        <>
+          <Text style={styles.otpLabel}>6-digit OTP</Text>
+          <View style={styles.otpRow}>
+            {otpDigits.map((digit, index) => (
+              <TextInput
+                key={index}
+                ref={(ref) => { otpRefs.current[index] = ref; }}
+                style={[styles.otpBox, !!digit && styles.otpBoxFilled]}
+                keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                autoComplete={index === 0 ? 'sms-otp' : 'off'}
+                maxLength={index === 0 ? OTP_LENGTH : 1}
+                value={digit}
+                onChangeText={(v) => handleDigitChange(v, index)}
+                onKeyPress={(e) => handleDigitKeyPress(e, index)}
+                autoFocus={index === 0}
+                selectTextOnFocus
+                accessibilityLabel={`OTP digit ${index + 1}`}
+              />
+            ))}
+          </View>
+
+          <Button
+            title="Verify OTP & Sign In"
+            icon="checkmark-circle-outline"
+            onPress={() => handleVerifyOtp(otp)}
+            disabled={otp.length < OTP_LENGTH}
+            loading={loading}
+            fullWidth
+          />
+
+          <View style={styles.otpActionRow}>
+            <TouchableOpacity
+              onPress={() => {
+                setOtpStep(false);
+                setOtpDigits(Array(OTP_LENGTH).fill(''));
+              }}
+            >
+              <Text style={styles.changeAccountText}>Change Email / Phone</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity onPress={handleResendOtp} disabled={loading}>
+              <Text style={styles.link}>Resend OTP</Text>
+            </TouchableOpacity>
+          </View>
+        </>
+      )}
+    </AuthLayout>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  forgotRow: { alignItems: 'flex-end', marginBottom: spacing.xl },
+  otpLabel: { ...type.label, marginBottom: spacing.md },
+  otpRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.xxl },
+  otpBox: {
+    minWidth: 0,
     flex: 1,
-    backgroundColor: colors.canvas,
-  },
-  keyboardView: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    paddingBottom: spacing.xxxl,
-  },
-  hero: {
-    paddingBottom: spacing.xxxl * 2,
-    borderBottomLeftRadius: 32,
-    borderBottomRightRadius: 32,
-    overflow: 'hidden',
-  },
-  heroTexture: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', opacity: 0.12 },
-  heroInner: { width: '100%', maxWidth: 440, alignSelf: 'center', paddingHorizontal: spacing.xl },
-  heroTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: spacing.md },
-  backSpacer: { width: 38, height: 38 },
-  brandName: { fontFamily: fonts.displayBold, fontSize: 17, lineHeight: 22, color: colors.white },
-  backButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  backText: {
-    fontSize: 13, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-  },
-  logoContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  logoCircle: {
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    backgroundColor: colors.surface,
-    justifyContent: 'center',
-    alignItems: 'center',
-    ...Platform.select({
-      web: { boxShadow: '0 4px 12px rgba(0,0,0,0.08)' },
-      default: { elevation: 4, shadowColor: '#403126', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 8 }
-    })
-  },
-  logoImage: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: colors.white,
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.6)',
-  },
-  headerSection: {
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  title: {
-    fontSize: 30,
-    lineHeight: 36,
-    fontFamily: fonts.displayBold,
-    color: colors.white,
-    marginTop: spacing.xxxl,
-  },
-  subtitle: {
-    ...type.body,
-    color: 'rgba(255,255,255,0.85)',
-    marginTop: spacing.xs,
-  },
-  formContainer: {
-    ...surfaces.card,
-    ...elevation.raised,
-    backgroundColor: colors.surfaceRaised,
-    borderRadius: radius.xl,
-    marginTop: -spacing.xxxl,
-    marginHorizontal: spacing.screen,
-    padding: spacing.xl,
-    width: undefined,
-    maxWidth: 440,
-    alignSelf: 'stretch',
-  },
-  modeToggleContainer: {
-    flexDirection: 'row',
+    maxWidth: 52,
+    height: 58,
+    borderRadius: radius.md + 2,
+    borderWidth: 1.5,
+    borderColor: colors.border,
     backgroundColor: colors.inputFill,
-    borderRadius: 12,
-    padding: 4,
-    marginBottom: 20,
-  },
-  modeTab: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  methodTab: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  countryCode: {
-    fontSize: 14,
-    fontFamily: fonts.semiBold,
+    textAlign: 'center',
+    fontSize: 22,
+    fontFamily: fonts.heavy,
     color: colors.text,
-    marginLeft: 8,
+    fontVariant: ['tabular-nums'],
   },
-  countryDivider: {
-    width: 1,
-    height: 20,
-    backgroundColor: colors.border || 'rgba(0,0,0,0.12)',
-    marginLeft: 8,
-  },
-  modeTabActive: {
-    backgroundColor: colors.surface,
-    elevation: 2,
-  },
-  modeTabText: {
-    fontSize: 13,
-    fontFamily: fonts.semiBold,
-    color: colors.textSecondary,
-  },
-  modeTabTextActive: {
-    color: colors.primary,
-  },
-  inputGroup: {
-    marginBottom: 20,
-  },
-  label: {
-    fontSize: 13,
-    fontFamily: fonts.semiBold,
-    color: colors.text,
-    marginBottom: 8,
-  },
-  inputWrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.warningSoft,
-    borderRadius: 10,
-    paddingHorizontal: 16,
-    height: 50,
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.05)',
-  },
-  input: {
-    flex: 1,
-    paddingHorizontal: 12,
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.text,
-  },
-  otpInput: {
-    fontSize: 18,
-    fontFamily: fonts.bold,
-    letterSpacing: 6,
-  },
-  forgotPasswordContainer: {
-    alignSelf: 'flex-end',
-    marginBottom: 24,
-  },
-  forgotPasswordText: {
-    fontSize: 13,
-    color: colors.primary,
-    fontFamily: fonts.medium,
-  },
-  signInButton: {
-    backgroundColor: colors.primary,
-    height: 50,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-    ...Platform.select({
-      web: { boxShadow: '0 4px 12px rgba(220, 40, 40, 0.25)' },
-      default: { elevation: 3, shadowColor: colors.primary, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 4 }
-    })
-  },
-  buttonText: {
-    color: colors.white,
-    fontSize: 16,
-    fontFamily: fonts.bold,
-  },
+  otpBoxFilled: { borderColor: colors.primary, backgroundColor: colors.surfaceRaised },
   otpActionRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 20,
-    paddingHorizontal: 4,
+    marginTop: spacing.lg,
+    paddingHorizontal: 2,
   },
-  changeAccountText: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    fontFamily: fonts.medium,
-  },
-  resendOtpText: {
-    fontSize: 13,
-    color: colors.primary,
-    fontFamily: fonts.bold,
-  },
-  registerLinkContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: spacing.xl,
-  },
-  registerText: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-  },
-  registerLink: {
-    fontSize: 14,
-    color: colors.primary,
-    fontFamily: fonts.bold,
-  },
+  changeAccountText: { ...type.small, color: colors.textSecondary, fontFamily: fonts.medium },
+  footerText: { ...type.small, color: colors.textSecondary },
+  link: { ...type.label, color: colors.primary },
 });

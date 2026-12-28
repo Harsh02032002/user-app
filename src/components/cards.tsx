@@ -4,9 +4,10 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, StyleProp, ViewStyle, ImageStyle } from 'react-native';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { getImageUrl } from '../config/api';
-import { colors, elevation, formatPrice, radius, spacing, type } from '../theme';
+import { colors, elevation, fonts, formatPrice, radius, spacing, type } from '../theme';
 import { AddToCartButton, Badge, Rating, VegIndicator } from './common';
 
 const isHomeChef = (t?: string) => t === 'home_chef' || t === 'home-chef';
@@ -59,35 +60,60 @@ export const SellerCard: React.FC<{
 }> = ({ seller, onPress, width, style }) => {
   const cover = getImageUrl(seller.coverImage || seller.image);
   const logo = getImageUrl(seller.logo);
-  const meta = [
-    seller.distanceKm != null ? `${seller.distanceKm} km` : null,
-    seller.address?.city || seller.address?.area || null,
-  ].filter(Boolean).join(' · ');
+  // Distance already sits on the cover, so this line only names the place
+  const meta = [seller.address?.area, seller.address?.city].filter(Boolean).join(', ');
   return (
     <TouchableOpacity
       style={[styles.sellerCard, width ? { width } : null, style]}
-      activeOpacity={0.9}
+      activeOpacity={0.92}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${seller.businessName}, ${isHomeChef(seller.type) ? 'Home Chef' : 'Restaurant'}`}
+      accessibilityLabel={[
+        seller.businessName,
+        isHomeChef(seller.type) ? 'Home Chef' : 'Restaurant',
+        seller.rating ? `rated ${Number(seller.rating).toFixed(1)}` : 'new',
+        seller.distanceKm != null ? `${seller.distanceKm} kilometres away` : null,
+      ].filter(Boolean).join(', ')}
     >
       <View style={styles.sellerCover}>
         <SmartImage uri={cover} icon="restaurant-outline" style={StyleSheet.absoluteFill} />
+        <LinearGradient
+          colors={['rgba(48,37,29,0.06)', 'rgba(48,37,29,0.18)', 'rgba(48,37,29,0.72)']}
+          locations={[0, 0.55, 1]}
+          style={StyleSheet.absoluteFill}
+        />
         <SellerTypeBadge sellerType={seller.type} style={styles.sellerTypeBadge} />
+        {seller.distanceKm != null ? (
+          <View style={styles.distancePill}>
+            <Ionicons name="navigate" size={10} color={colors.white} />
+            <Text style={styles.distancePillText}>{seller.distanceKm} km</Text>
+          </View>
+        ) : null}
       </View>
       <View style={styles.sellerBody}>
         <View style={styles.sellerLogoWrap}>
           <SmartImage uri={logo} icon="storefront-outline" style={styles.sellerLogo} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={type.subheading} numberOfLines={1}>{seller.businessName}</Text>
-          <Text style={type.caption} numberOfLines={1}>
-            {seller.cuisines && seller.cuisines.length ? seller.cuisines.join(', ') : isHomeChef(seller.type) ? 'Home-cooked meals' : 'Multi-cuisine'}
-          </Text>
-          <View style={styles.sellerMeta}>
-            {seller.rating ? <Rating rating={seller.rating} size={12} /> : <Text style={[type.caption, { color: colors.successStrong }]}>New</Text>}
-            {meta ? <Text style={type.caption} numberOfLines={1}>  ·  {meta}</Text> : null}
+          <View style={styles.sellerTitleRow}>
+            <Text style={[type.heading, { flex: 1, fontSize: 16 }]} numberOfLines={1}>{seller.businessName}</Text>
+            {seller.rating ? (
+              <Rating rating={seller.rating} pill />
+            ) : (
+              <View style={styles.newPill}>
+                <Text style={styles.newPillText}>NEW</Text>
+              </View>
+            )}
           </View>
+          <Text style={[type.caption, { marginTop: 2 }]} numberOfLines={1}>
+            {seller.cuisines && seller.cuisines.length ? seller.cuisines.join(' · ') : isHomeChef(seller.type) ? 'Home-cooked meals · Fresh daily' : 'Multi-cuisine restaurant'}
+          </Text>
+          {meta ? (
+            <View style={styles.sellerMeta}>
+              <Ionicons name="location-outline" size={12} color={colors.textTertiary} />
+              <Text style={[type.caption, { flex: 1 }]} numberOfLines={1}>{meta}</Text>
+            </View>
+          ) : null}
         </View>
       </View>
     </TouchableOpacity>
@@ -138,43 +164,45 @@ export const FoodCard: React.FC<{
   const img = getImageUrl(item.image);
   const sellerName = typeof item.sellerId === 'object' ? item.sellerId?.businessName : undefined;
   const unavailable = item.isAvailable === false;
+  const meta = [item.preparationTime ? `${item.preparationTime} min` : null, showSeller ? sellerName : null].filter(Boolean).join(' · ');
+  // ADD is a sibling of the pressable areas, not a child: a pressable parent would hide it from screen readers
   return (
-    <TouchableOpacity
-      style={[styles.foodCard, width ? { width } : null, style]}
-      activeOpacity={0.9}
-      onPress={onPress}
-      disabled={!onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${item.name}, ${formatPrice(final)}`}
-    >
-      <View style={styles.foodImage}>
-        <SmartImage uri={img} icon="fast-food-outline" style={StyleSheet.absoluteFill} />
-        {discountPercent > 0 ? <Badge text={`${discountPercent}% OFF`} variant="success" style={styles.discountBadge} /> : null}
-      </View>
-      <View style={styles.foodBody}>
-        <View style={styles.foodTitleRow}>
-          <VegIndicator isVeg={!!item.isVeg} size={12} />
-          <Text style={[type.subheading, { flex: 1 }]} numberOfLines={1}>{item.name}</Text>
-        </View>
-        {showSeller && sellerName ? <Text style={type.caption} numberOfLines={1}>{sellerName}</Text> : null}
-        <View style={styles.foodMeta}>
-          {item.rating ? <Rating rating={item.rating} size={12} /> : null}
-          {item.preparationTime ? (
-            <View style={styles.inlineMeta}>
-              <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
-              <Text style={type.caption}>{item.preparationTime} min</Text>
+    <View style={[styles.foodCard, width ? { width } : null, style]}>
+      <TouchableOpacity activeOpacity={0.9} onPress={onPress} disabled={!onPress} accessible={false} importantForAccessibility="no">
+        <View style={[styles.foodImage, unavailable && { opacity: 0.5 }]}>
+          <SmartImage uri={img} icon="fast-food-outline" style={StyleSheet.absoluteFill} />
+          {discountPercent > 0 ? (
+            <View style={styles.discountBadge}>
+              <Text style={styles.discountBadgeText}>{discountPercent}% OFF</Text>
             </View>
           ) : null}
         </View>
-        <View style={styles.foodFooter}>
-          <View>
-            <Text style={type.price}>{formatPrice(final)}</Text>
-            {strike ? <Text style={styles.strike}>{formatPrice(strike)}</Text> : null}
-          </View>
-          <AddToCartButton quantity={quantity} onAdd={onAdd} onIncrement={onIncrement} onDecrement={onDecrement} disabled={unavailable} />
+      </TouchableOpacity>
+      <View style={styles.foodActionRow} pointerEvents="box-none">
+        <View pointerEvents="none">
+          <VegIndicator isVeg={!!item.isVeg} size={14} />
         </View>
+        <AddToCartButton quantity={quantity} onAdd={onAdd} onIncrement={onIncrement} onDecrement={onDecrement} disabled={unavailable} />
       </View>
-    </TouchableOpacity>
+      <TouchableOpacity
+        style={styles.foodBody}
+        activeOpacity={0.7}
+        onPress={onPress}
+        disabled={!onPress}
+        accessibilityRole="button"
+        accessibilityLabel={[item.name, formatPrice(final), item.isVeg ? 'vegetarian' : 'non-vegetarian', showSeller && sellerName ? `from ${sellerName}` : null].filter(Boolean).join(', ')}
+      >
+        <Text style={type.subheading} numberOfLines={1}>{item.name}</Text>
+        {meta ? <Text style={type.caption} numberOfLines={1}>{meta}</Text> : null}
+        <View style={styles.foodFooter}>
+          <View style={styles.foodPrice}>
+            <Text style={type.price}>{formatPrice(final)}</Text>
+            {strike ? <Text style={[styles.strike, { flexShrink: 1 }]} numberOfLines={1}>{formatPrice(strike)}</Text> : null}
+          </View>
+          {item.rating ? <Rating rating={item.rating} pill /> : null}
+        </View>
+      </TouchableOpacity>
+    </View>
   );
 };
 
@@ -185,28 +213,52 @@ export const FoodRow: React.FC<{
   onAdd: () => void;
   onIncrement: () => void;
   onDecrement: () => void;
+  /** Makes the text and photo open the dish's kitchen; ADD stays its own control */
+  onPress?: () => void;
   right?: React.ReactNode;
-}> = ({ item, quantity, onAdd, onIncrement, onDecrement, right }) => {
-  const { final, strike } = getFoodPricing(item);
+}> = ({ item, quantity, onAdd, onIncrement, onDecrement, onPress, right }) => {
+  const { final, strike, discountPercent } = getFoodPricing(item);
   const img = getImageUrl(item.image);
   const unavailable = item.isAvailable === false;
+  const isBestseller = (item.rating ?? 0) >= 4.5;
   return (
-    <View style={[styles.foodRow, unavailable && { opacity: 0.6 }]}>
-      <View style={{ flex: 1, paddingRight: spacing.md }}>
-        <VegIndicator isVeg={!!item.isVeg} size={12} />
-        <Text style={[type.subheading, { marginTop: spacing.xs }]} numberOfLines={2}>{item.name}</Text>
+    <View style={[styles.foodRow, unavailable && { opacity: 0.55 }]}>
+      <TouchableOpacity style={{ flex: 1, paddingRight: spacing.md }} activeOpacity={0.7} onPress={onPress} disabled={!onPress}>
+        <View style={styles.rowTagLine}>
+          <VegIndicator isVeg={!!item.isVeg} size={14} />
+          {isBestseller ? (
+            <View style={styles.bestsellerPill}>
+              <Ionicons name="flame" size={10} color={colors.warningStrong} />
+              <Text style={styles.bestsellerText}>Bestseller</Text>
+            </View>
+          ) : null}
+          {discountPercent > 0 ? (
+            <View style={styles.rowDiscountPill}>
+              <Text style={styles.rowDiscountText}>{discountPercent}% OFF</Text>
+            </View>
+          ) : null}
+        </View>
+        <Text style={[type.heading, { fontSize: 16, marginTop: 6 }]} numberOfLines={2}>{item.name}</Text>
         <View style={styles.rowPrice}>
-          <Text style={type.price}>{formatPrice(final)}</Text>
+          <Text style={[type.price, { fontSize: 16 }]}>{formatPrice(final)}</Text>
           {strike ? <Text style={styles.strike}>{formatPrice(strike)}</Text> : null}
         </View>
-        {item.rating ? <Rating rating={item.rating} size={12} /> : null}
-        {item.description ? <Text style={[type.caption, { marginTop: spacing.xs }]} numberOfLines={2}>{item.description}</Text> : null}
-        {right}
-      </View>
-      <View style={styles.rowImageCol}>
-        <View style={styles.rowImage}>
-          <SmartImage uri={img} icon="fast-food-outline" style={StyleSheet.absoluteFill} />
+        <View style={styles.rowMetaLine}>
+          {item.rating ? <Rating rating={item.rating} pill /> : null}
+          {item.preparationTime ? (
+            <View style={styles.inlineMeta}>
+              <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
+              <Text style={type.caption}>{item.preparationTime} mins</Text>
+            </View>
+          ) : null}
         </View>
+        {item.description ? <Text style={[type.caption, { marginTop: 6, lineHeight: 17 }]} numberOfLines={2}>{item.description}</Text> : null}
+        {right}
+      </TouchableOpacity>
+      <View style={styles.rowImageCol}>
+        <TouchableOpacity style={styles.rowImage} activeOpacity={0.9} onPress={onPress} disabled={!onPress} accessible={false} importantForAccessibility="no">
+          <SmartImage uri={img} icon="fast-food-outline" style={StyleSheet.absoluteFill} />
+        </TouchableOpacity>
         <View style={styles.rowAdd}>
           <AddToCartButton quantity={quantity} onAdd={onAdd} onIncrement={onIncrement} onDecrement={onDecrement} disabled={unavailable} />
         </View>
@@ -292,31 +344,112 @@ export const PlanCard: React.FC<{
 const styles = StyleSheet.create({
   fallback: { backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
 
-  sellerCard: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: 'hidden', ...elevation.card },
-  sellerCover: { aspectRatio: 2, backgroundColor: colors.surfaceMuted },
-  sellerTypeBadge: { position: 'absolute', top: spacing.sm, left: spacing.sm },
-  sellerBody: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
-  sellerLogoWrap: { marginTop: -spacing.xxl, borderRadius: radius.md, borderWidth: 2, borderColor: colors.surface, backgroundColor: colors.surface, ...elevation.card },
-  sellerLogo: { width: 48, height: 48, borderRadius: radius.md - 2, overflow: 'hidden' },
-  sellerMeta: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.xs },
+  sellerCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg + 2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    overflow: 'hidden',
+    ...elevation.card,
+  },
+  sellerCover: { aspectRatio: 16 / 9, backgroundColor: colors.surfaceMuted },
+  sellerTypeBadge: { position: 'absolute', top: spacing.sm + 2, left: spacing.sm + 2 },
+  distancePill: {
+    position: 'absolute',
+    bottom: spacing.sm + 2,
+    right: spacing.sm + 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(48,37,29,0.78)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  distancePillText: { fontFamily: fonts.semiBold, fontSize: 11, lineHeight: 14, color: colors.white },
+  sellerBody: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md + 2 },
+  sellerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  newPill: { backgroundColor: colors.successSoft, paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.xs },
+  newPillText: { fontFamily: fonts.bold, fontSize: 10, lineHeight: 13, color: colors.successStrong, letterSpacing: 0.4 },
+  sellerLogoWrap: { marginTop: -spacing.xxl - 6, borderRadius: radius.md, borderWidth: 2.5, borderColor: colors.surface, backgroundColor: colors.surface, ...elevation.raised },
+  sellerLogo: { width: 52, height: 52, borderRadius: radius.md - 2, overflow: 'hidden' },
+  sellerMeta: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
 
-  foodCard: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: 'hidden', ...elevation.card },
+  foodCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg + 2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    overflow: 'hidden',
+    ...elevation.card,
+  },
   foodImage: { aspectRatio: 4 / 3, backgroundColor: colors.surfaceMuted },
-  discountBadge: { position: 'absolute', top: spacing.sm, left: spacing.sm },
-  foodBody: { padding: spacing.md, gap: 4 },
-  foodTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  foodMeta: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 16 },
+  discountBadge: {
+    position: 'absolute',
+    top: spacing.sm,
+    left: 0,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderTopRightRadius: radius.xs,
+    borderBottomRightRadius: radius.xs,
+  },
+  discountBadgeText: { fontFamily: fonts.bold, fontSize: 11, lineHeight: 14, color: colors.white },
+  foodActionRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    marginTop: -12,
+    paddingHorizontal: spacing.sm + 1,
+    zIndex: 1,
+  },
+  foodBody: { paddingHorizontal: spacing.sm + 1, paddingTop: spacing.sm, paddingBottom: spacing.md, gap: 2 },
+  foodPrice: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: 6 },
   inlineMeta: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  foodFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },
+  foodFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 4 },
   strike: { ...type.caption, color: colors.textTertiary, textDecorationLine: 'line-through' },
 
-  foodRow: { flexDirection: 'row', paddingVertical: spacing.lg },
-  rowPrice: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, marginVertical: spacing.xs },
-  rowImageCol: { width: 112, alignItems: 'center' },
-  rowImage: { width: 112, height: 104, borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.surfaceMuted },
-  rowAdd: { marginTop: -16, ...elevation.card, borderRadius: radius.sm, backgroundColor: colors.surface },
+  foodRow: { flexDirection: 'row', paddingVertical: spacing.lg + 2 },
+  rowTagLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  bestsellerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: colors.warningSoft,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.xs,
+  },
+  bestsellerText: { fontFamily: fonts.bold, fontSize: 10, lineHeight: 13, color: colors.warningStrong },
+  rowDiscountPill: {
+    backgroundColor: colors.successSoft,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radius.xs,
+  },
+  rowDiscountText: { fontFamily: fonts.bold, fontSize: 10, lineHeight: 13, color: colors.successStrong },
+  rowPrice: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, marginTop: 4 },
+  rowMetaLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: 6 },
+  rowImageCol: { width: 120, alignItems: 'center' },
+  rowImage: {
+    width: 120,
+    height: 112,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  rowAdd: { marginTop: -18, borderRadius: radius.sm + 2 },
 
-  planCard: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: 'hidden', ...elevation.card },
+  planCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg + 2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    overflow: 'hidden',
+    ...elevation.card,
+  },
   planImage: { aspectRatio: 2.2, backgroundColor: colors.primarySoft },
   planBadge: { position: 'absolute', top: spacing.sm, left: spacing.sm },
   planBody: { padding: spacing.md, gap: 4 },

@@ -18,6 +18,7 @@ import {
 } from '@expo-google-fonts/plus-jakarta-sans';
 import { PlayfairDisplay_500Medium, PlayfairDisplay_600SemiBold, PlayfairDisplay_700Bold } from '@expo-google-fonts/playfair-display';
 import { colors } from './src/theme';
+import './src/utils/webAlert';
 
 // Web only: off-screen toasts must not make the whole document scrollable
 if (Platform.OS === 'web' && typeof document !== 'undefined') {

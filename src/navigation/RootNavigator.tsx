@@ -39,13 +39,14 @@ import { WishlistScreen } from '../screens/tabs/WishlistScreen';
 import { SettingsScreen } from '../screens/tabs/SettingsScreen';
 import { EditProfileScreen } from '../screens/EditProfileScreen';
 import { MobileNavBar } from '../components/common/MobileNavBar';
+import { FloatingCartBar } from '../components/common/FloatingCartBar';
 import { colors } from '../theme';
 
 export type RootStackParamList = {
   Landing: undefined;
   Login: undefined;
   SimpleLogin: undefined;
-  Otp: { phone: string; email?: string };
+  Otp: { phone: string; email?: string; codeSent?: boolean };
   Register: { phone: string };
   MainTabs: undefined;
   Cart: undefined;
@@ -74,7 +75,7 @@ export type RootStackParamList = {
   Subscriptions: undefined;
   SubscriptionItems: { subscriptionId?: string } | undefined;
   StaticPage: { type: 'about' | 'help' | 'privacy' | 'terms' | 'contact' | 'refund' };
-  AllMenus: undefined;
+  AllMenus: { category?: string } | undefined;
   AllPlans: undefined;
   Settings: undefined;
   EditProfile: undefined;
@@ -138,6 +139,7 @@ export default function RootNavigator() {
           </Stack.Group>
         )}
       </Stack.Navigator>
+      {isAuthenticated && <FloatingCartBar />}
       {isAuthenticated && <MobileNavBar />}
     </View>
   );

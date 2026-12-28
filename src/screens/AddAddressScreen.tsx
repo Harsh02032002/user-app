@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Switch, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
+import * as Location from 'expo-location';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { RootStackParamList } from '../navigation/RootNavigator';
@@ -22,6 +23,21 @@ const LABELS: { key: Label; label: string; icon: React.ComponentProps<typeof Ion
   { key: 'work', label: 'Work', icon: 'briefcase-outline' },
   { key: 'other', label: 'Other', icon: 'location-outline' },
 ];
+
+/** Map point of the typed address. Never the phone's own position: people save addresses while away from them. */
+const findCoordinates = async (parts: string[]): Promise<{ lat: number; lng: number } | null> => {
+  // Most precise first, then the area on its own
+  for (const query of [parts.join(', '), parts.slice(-3).join(', ')]) {
+    try {
+      const [hit] = await Location.geocodeAsync(query);
+      if (hit) return { lat: hit.latitude, lng: hit.longitude };
+    } catch (e) {
+      console.log('[AddAddress] geocode error', e);
+      return null;
+    }
+  }
+  return null;
+};
 
 export default function AddAddressScreen() {
   const navigation = useNavigation<NavigationProp>();
@@ -104,15 +120,20 @@ export default function AddAddressScreen() {
 
     setLoading(true);
     try {
+      // The backend rejects a new address that has no map point
+      const point = await findCoordinates([payload.fullAddress, payload.street, payload.city, payload.state, payload.pincode].filter(Boolean) as string[]);
+      // Adding reads lat/lng, editing stores `location` as sent
+      const body = { ...payload, ...(point ? { ...point, location: { type: 'Point', coordinates: [point.lng, point.lat] } } : {}) };
       if (editId) {
-        await api.user.updateAddress(editId, payload);
+        await api.user.updateAddress(editId, body);
       } else {
-        await api.user.addAddress(payload);
+        await api.user.addAddress(body);
       }
       Toast.show({ type: 'success', text1: editId ? 'Address updated' : 'Address saved' });
       navigation.goBack();
     } catch (error: any) {
-      Alert.alert('Could not save address', error?.message || 'Please try again.');
+      console.log('[AddAddress] save error', error?.message);
+      Toast.show({ type: 'error', text1: 'Could not save address', text2: 'Check the address and your location permission, then try again.' });
     } finally {
       setLoading(false);
     }
@@ -126,7 +147,7 @@ export default function AddAddressScreen() {
           <View style={{ padding: spacing.screen }}><SkeletonList count={2} imageSize={36} /></View>
         ) : (
           <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            <Text style={[type.overline, styles.label]}>Save as</Text>
+            <Text style={[type.title, styles.label]} accessibilityRole="header">Save as</Text>
             <View style={styles.labels}>
               {LABELS.map((l) => {
                 const active = label === l.key;
@@ -161,13 +182,15 @@ export default function AddAddressScreen() {
             <Card style={styles.defaultRow}>
               <View style={{ flex: 1 }}>
                 <Text style={type.subheading}>Set as default address</Text>
-                <Text style={type.caption}>Use this address first at checkout</Text>
+                <Text style={type.caption}>Listed first at checkout</Text>
               </View>
               <Switch
                 value={isDefault}
                 onValueChange={setIsDefault}
-                trackColor={{ false: colors.border, true: colors.primaryBorder }}
-                thumbColor={isDefault ? colors.primary : colors.surface}
+                trackColor={{ false: colors.muted, true: colors.success }}
+                thumbColor={colors.white}
+                ios_backgroundColor={colors.muted}
+                {...(Platform.OS === 'web' ? { activeThumbColor: colors.white } : null)}
                 accessibilityLabel="Set as default address"
               />
             </Card>
@@ -184,9 +207,9 @@ export default function AddAddressScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.canvas },
   scroll: { padding: spacing.screen, paddingBottom: spacing.xxl },
-  label: { marginLeft: spacing.xs, marginBottom: spacing.sm },
+  label: { fontSize: 18, lineHeight: 24, marginBottom: spacing.md },
   labels: { flexDirection: 'row', gap: spacing.sm },
-  labelChip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: spacing.lg, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  labelChip: { flex: 1, justifyContent: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, height: 44, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   labelChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   row: { flexDirection: 'row', gap: spacing.md },
   defaultRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.md },

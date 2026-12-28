@@ -1,8 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '../services/api';
 import { useAuth } from './AuthContext';
+import { ReplaceCartSheet } from '../components/ReplaceCartSheet';
 
 /**
  * Unit price the backend charges (services/order-pricing.service.js → getUnitPrice):
@@ -85,6 +86,9 @@ export const useCart = () => {
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [items, setItems] = useState<CartItem[]>([]);
   const [isInitialized, setIsInitialized] = useState(false);
+  // Dish from another kitchen, waiting for the customer to confirm replacing the cart
+  const [replacement, setReplacement] = useState<{ item: CartItem; from: string } | null>(null);
+  const [askReplace, setAskReplace] = useState(false);
 
   // Load cart from storage on app start
   useEffect(() => {
@@ -217,28 +221,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       description: newItem?.description || '',
     };
 
-    setItems(currentItems => {
-      // Prevent mixing dishes from two different restaurants/sellers
-      if (currentItems.length > 0 && normalizedItem.sellerId) {
-        const existingSellerId = currentItems[0].sellerId;
-        if (existingSellerId && existingSellerId !== normalizedItem.sellerId) {
-          const existingSellerName = currentItems[0].sellerName || 'your current restaurant';
-          Alert.alert(
-            'Replace cart items?',
-            `Your cart contains dishes from "${existingSellerName}". An order can only be placed from one restaurant at a time. Do you want to discard your current cart and add items from "${normalizedItem.sellerName}"?`,
-            [
-              { text: 'Cancel', style: 'cancel' },
-              {
-                text: 'Replace Items',
-                style: 'destructive',
-                onPress: () => setItems([normalizedItem]),
-              },
-            ]
-          );
-          return currentItems;
-        }
-      }
+    // An order comes from one kitchen: ask before replacing another kitchen's dishes
+    const current = itemsRef.current[0];
+    if (current?.sellerId && normalizedItem.sellerId && current.sellerId !== normalizedItem.sellerId) {
+      setReplacement({ item: normalizedItem, from: current.sellerName || 'another kitchen' });
+      setAskReplace(true);
+      return;
+    }
 
+    setItems(currentItems => {
       const existingItem = currentItems.find(item => String(item.id || (item as any)._id) === normalizedItem.id);
       
       if (existingItem) {
@@ -310,6 +301,16 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <CartContext.Provider value={value}>
       {children}
+      <ReplaceCartSheet
+        visible={askReplace}
+        currentKitchen={replacement?.from || ''}
+        newKitchen={replacement?.item.sellerName || ''}
+        onKeep={() => setAskReplace(false)}
+        onReplace={() => {
+          if (replacement) setItems([replacement.item]);
+          setAskReplace(false);
+        }}
+      />
     </CartContext.Provider>
   );
 };

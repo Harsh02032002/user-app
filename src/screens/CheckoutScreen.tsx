@@ -7,8 +7,7 @@ import {
   TouchableOpacity,
   Alert,
   ActivityIndicator,
-  Image,
-  TextInput,
+  Animated,
   Modal,
   Platform,
 } from 'react-native';
@@ -16,16 +15,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import * as Location from 'expo-location';
-import { AppHeader } from '../components/common/AppHeader';
+import * as Haptics from 'expo-haptics';
+import { Button, Chip, Divider, EmptyState, Input, Notice, PriceRow, ScreenHeader, StickyFooter, VegIndicator } from '../components/common';
 import { useCart, getCartUnitPrice } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { DeliveryMap } from '../components/common/DeliveryMap';
 import api from '../services/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LOCATION_COORDS_KEY, LOCATION_NAME_KEY } from '../utils/location';
+import type { SavedAddress } from './AddressesScreen';
 import { OnlinePaymentModal } from '../components/OnlinePaymentModal';
 import { SERVICE_RADIUS_KM } from '../config/serviceArea';
-import { colors, fonts } from '../theme';
+import { colors, elevation, fonts, formatPrice, radius, spacing, surfaces, type } from '../theme';
 // WebView is only available on native platforms
 const WebViewComponent = Platform.OS !== 'web' ? require('react-native-webview').WebView : null;
 
@@ -72,10 +73,10 @@ export function CheckoutScreen() {
     orderNumber: string;
     total: number;
     paymentMethodName: string;
+    /** Set when the backend covered part of the order from a subscription with this kitchen */
+    subscriptionUsed?: number;
   } | null>(null);
 
-  // Combined subscription balance from all active subscriptions
-  const totalSubBalance = activeSubs.reduce((sum, s) => sum + (s.remainingBalance || 0), 0);
   
   // Delivery address form - directly entered, not saved separately
   const [deliveryAddress, setDeliveryAddress] = useState({
@@ -178,7 +179,7 @@ export function CheckoutScreen() {
 
   // Authoritative totals from the backend (items, distance-based delivery fee, GST) — the same
   // pricing used when the order is placed. The local figures above are only a loading fallback.
-  const [serverQuote, setServerQuote] = useState<{ subtotal: number; deliveryFee: number; taxTotal: number; grandTotal: number; distanceKm: number } | null>(null);
+  const [serverQuote, setServerQuote] = useState<{ subtotal: number; deliveryFee: number; taxTotal: number; grandTotal: number; distanceKm: number; subscription?: { balance: number; amountUsed: number; daysUsed: number; payable: number } | null } | null>(null);
   const [quoteProblem, setQuoteProblem] = useState<string | null>(null);
   const quoteSellerId = cartItems.find(i => !!i.sellerId)?.sellerId;
   const quoteKey = JSON.stringify(cartItems.map(i => [i.id, i.quantity]));
@@ -198,7 +199,13 @@ export function CheckoutScreen() {
   // Platform fee is recorded for settlement only and never added to what the customer pays
   const total = serverQuote?.grandTotal ?? (totalAmount + totalGst + deliveryFee);
   const walletAmount = useWallet ? Math.min(walletBalance, total) : 0;
-  const payableAmount = total - walletAmount;
+
+  // Only a plan with this cart's kitchen can pay, and the backend uses one plan per order: the fullest
+  const cartSellerId = String(typeof quoteSellerId === 'object' ? (quoteSellerId as any)?._id : quoteSellerId || '');
+  const totalSubBalance = serverQuote?.subscription?.balance
+    ?? Math.max(0, ...activeSubs.filter(s => String(s.homeChef?._id || '') === cartSellerId).map(s => s.remainingBalance || 0));
+  const subscriptionAmount = selectedPayment?.type === 'subscription' ? Math.min(totalSubBalance, total) : 0;
+  const payableAmount = Math.round((total - walletAmount - subscriptionAmount) * 100) / 100;
 
   const paymentMethods: PaymentMethod[] = [
     // { id: 'razorpay', name: 'Pay Online (Cards, UPI, NetBanking)', icon: 'card-outline', type: 'razorpay' },
@@ -239,14 +246,21 @@ export function CheckoutScreen() {
   const fetchWalletBalance = React.useCallback(async () => {
     try {
       const response = await api.user.getWalletTransactions();
-      setWalletBalance(response.data?.balance || 0);
+      // GET /user/wallet/transactions answers { success, transactions, balance }
+      setWalletBalance(Number(response?.balance ?? response?.data?.balance) || 0);
     } catch (error) {
       console.error('Error fetching wallet balance:', error);
     }
   }, []);
 
+  const scrollRef = React.useRef<ScrollView>(null);
+  const [showAddressErrors, setShowAddressErrors] = useState(false);
+  const requiredError = (value: string, message: string) => (showAddressErrors && !value?.trim() ? message : undefined);
+
   const validateAddress = () => {
     if (!deliveryAddress.street?.trim() || !deliveryAddress.city?.trim() || !deliveryAddress.pincode?.trim()) {
+      setShowAddressErrors(true);
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
       Alert.alert('Address Incomplete', 'Please enter your street address, city, and pincode');
       return false;
     }
@@ -257,10 +271,7 @@ export function CheckoutScreen() {
   const processWalletPayment = React.useCallback(async () => {
     clearCart();
     await refreshProfile().catch(() => {});
-    Alert.alert('Success', 'Order placed successfully using wallet!', [
-      { text: 'OK', onPress: () => navigation.navigate('MainTabs' as any, { screen: 'Orders' }) }
-    ]);
-  }, [clearCart, navigation, refreshProfile]);
+  }, [clearCart, refreshProfile]);
 
   const processPaymentSuccess = React.useCallback(async (orderId: string, paymentId: string, razorpayOrderId?: string, razorpaySignature?: string) => {
     try {
@@ -376,25 +387,29 @@ export function CheckoutScreen() {
               image: item.image,
             })),
             deliveryAddress: {
+              name: deliveryAddress.name || user?.name || 'Customer',
+              phone: deliveryAddress.phone || user?.phone || '',
+              location: userLocation ? { type: 'Point', coordinates: [userLocation[0], userLocation[1]] } : undefined,
               street: deliveryAddress.street?.trim() || '',
               city: deliveryAddress.city?.trim() || 'Chandigarh',
               state: deliveryAddress.state?.trim() || 'Chandigarh',
               pincode: deliveryAddress.pincode?.trim() || '',
               fullAddress: `${deliveryAddress.street?.trim() || ''}, ${deliveryAddress.city?.trim() || 'Chandigarh'}, ${deliveryAddress.pincode?.trim() || ''}`.replace(/^, |, $/, ''),
             },
-            subscriptionIds: activeSubs.map(s => s._id),
+            sellerId: cartSellerId,
             totalAmount: total,
           };
 
-          await api.subscriptions.placeOrderFromSubscription(subscriptionOrderData);
+          const subResponse: any = await api.subscriptions.placeOrderFromSubscription(subscriptionOrderData);
           await fetchActiveSubs();
           await refreshProfile();
           clearCart();
-          Alert.alert(
-            'Order Placed',
-            `Order placed! ₹${total} deducted from your subscription balance.`,
-            [{ text: 'View Orders', onPress: () => navigation.navigate('MainTabs' as any, { screen: 'Orders' }) }]
-          );
+          setSuccessOrderData({
+            orderNumber: subResponse?.order?.orderNumber || 'DN-ORDER',
+            total: Number(subResponse?.billing?.grandTotal) || total,
+            paymentMethodName: 'Subscription balance',
+            subscriptionUsed: Number(subResponse?.billing?.subscriptionUsed) || 0,
+          });
         }
         return;
       }
@@ -435,21 +450,21 @@ export function CheckoutScreen() {
       if (selectedPayment.type === 'wallet') {
         await processWalletPayment();
       } else {
-        // COD placed successfully - show success popup modal
         clearCart();
-        setSuccessOrderData({
-          orderNumber: orderResponse.order?.orderNumber || 'DN-ORDER',
-          total: total,
-          paymentMethodName: selectedPayment?.name || 'Cash on Delivery',
-        });
       }
+      setSuccessOrderData({
+        orderNumber: orderResponse.order?.orderNumber || 'DN-ORDER',
+        total: total,
+        paymentMethodName: selectedPayment?.name || 'Cash on Delivery',
+        subscriptionUsed: Number(orderResponse.billing?.subscriptionUsed) || 0,
+      });
     } catch (error: any) {
       Alert.alert('Error', error.message || 'Failed to place order');
     } finally {
       isSubmittingRef.current = false;
       setLoading(false);
     }
-  }, [cartItems, deliveryAddress, selectedPayment, total, totalAmount, walletBalance, clearCart, navigation, processWalletPayment, user, deliveryPricing, userLocation, loading]);
+  }, [cartItems, deliveryAddress, selectedPayment, total, totalAmount, walletBalance, clearCart, navigation, processWalletPayment, user, deliveryPricing, userLocation, loading, totalSubBalance, cartSellerId]);
 
   const processPaymentFailure = (orderId: string) => {
     Alert.alert('Payment Failed', 'Your payment was not successful. Please try again.');
@@ -578,410 +593,250 @@ export function CheckoutScreen() {
     }
   };
 
+  // ─── Presentation ───────────────────────────────────────────────────
+
+  // Saved addresses only fill in the form; the delivery point stays the GPS location on the map
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  useEffect(() => {
+    api.user.getAddresses()
+      .then((res: any) => setSavedAddresses([...(res?.addresses || [])].sort((a, b) => Number(b.isDefault) - Number(a.isDefault))))
+      .catch(() => {});
+  }, []);
+  const streetOf = (a: SavedAddress) => [a.fullAddress, a.street, a.landmark].filter(Boolean).join(', ');
+  const applySavedAddress = (a: SavedAddress) =>
+    setDeliveryAddress(prev => ({
+      name: a.contactName || prev.name,
+      phone: a.phone || prev.phone,
+      street: streetOf(a),
+      city: a.city || '',
+      state: a.state || '',
+      pincode: a.pincode || '',
+    }));
+
+  const paymentY = React.useRef(0);
+
+  const notServiceable = !!deliveryPricing && !deliveryPricing.serviceable;
+  const hasSubscription = totalSubBalance > 0;
+  const subShortfall = Math.max(0, total - totalSubBalance);
+  const walletShortfall = Math.max(0, total - walletBalance);
+  const shownDeliveryFee = serverQuote?.deliveryFee ?? deliveryFee;
+  // Whatever the total holds beyond food and delivery is tax, so the rows always add up to it
+  const shownTaxes = serverQuote ? serverQuote.grandTotal - serverQuote.subtotal - serverQuote.deliveryFee : totalGst;
+  const distanceKm = deliveryPricing?.distanceKm;
+
+  const setField = (key: keyof typeof deliveryAddress) => (text: string) => setDeliveryAddress(prev => ({ ...prev, [key]: text }));
+
+  const methodLabel =
+    selectedPayment?.type === 'subscription' ? (subShortfall > 0 ? 'Subscription + Online' : 'Subscription')
+    : selectedPayment?.name || 'Choose a method';
+  const methodIcon: IconName =
+    selectedPayment?.type === 'subscription' ? 'star' : selectedPayment?.type === 'wallet' ? 'wallet' : selectedPayment?.type === 'cod' ? 'cash' : 'qr-code';
+
+  const leaveTo = (screen: 'Orders' | 'Home') => {
+    setSuccessOrderData(null);
+    navigation.navigate('MainTabs' as any, { screen });
+  };
+
   return (
-    <SafeAreaView style={styles.container}>
-      <AppHeader showSearch={false} />
-      
-      <View style={styles.headerSection}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.pageTitle}>Checkout</Text>
-      </View>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <ScreenHeader title="Checkout" subtitle={cartItems[0]?.sellerName ? `From ${cartItems[0].sellerName}` : undefined} />
 
-      <ScrollView 
-        style={styles.scrollView} 
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 24 }}
-      >
-        {/* Delivery Address Section */}
-        <View style={styles.section}>
-          <View style={styles.sectionTitleRow}>
-            <Ionicons name="location-outline" size={20} color={colors.primary} />
-            <Text style={styles.sectionTitle}>Delivery Address</Text>
-          </View>
-          
-          {/* Location Detection Button */}
-          <TouchableOpacity 
-            style={[styles.locationButton, isDetectingLocation && styles.locationButtonDisabled]} 
-            onPress={handleDetectLocation}
-            disabled={isDetectingLocation}
-          >
-            {isDetectingLocation ? (
-              <ActivityIndicator size={16} color={colors.primary} />
-            ) : (
-              <Ionicons name="location" size={16} color={colors.primary} />
-            )}
-            <Text style={styles.locationButtonText}>
-              {isDetectingLocation ? 'Detecting location...' : 'Detect My Current Location'}
-            </Text>
-          </TouchableOpacity>
-          <Text style={styles.locationHint}>Click to auto-fill your address using GPS location</Text>
-          
-          {userLocation && (
-            <DeliveryMap userCoords={userLocation} height={180} />
+      {cartItems.length === 0 ? (
+        <View style={[styles.body, { justifyContent: 'center' }]}>
+          {/* The cart is emptied the moment an order is placed; the confirmation covers this screen then */}
+          {successOrderData ? null : (
+            <EmptyState
+              icon="bag-handle-outline"
+              title="Your cart is empty"
+              subtitle="Add a few dishes before checking out."
+              actionText="Browse food"
+              onAction={() => leaveTo('Home')}
+            />
           )}
-          
-          {/* Address Form Inputs - Direct entry like website */}
-          <View style={styles.addressForm}>
-            <Text style={styles.formLabel}>Full Name *</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter your full name"
-              value={deliveryAddress.name}
-              onChangeText={(text) => setDeliveryAddress({...deliveryAddress, name: text})}
-            />
-            
-            <Text style={styles.formLabel}>Phone Number *</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter phone number"
-              keyboardType="phone-pad"
-              value={deliveryAddress.phone}
-              onChangeText={(text) => setDeliveryAddress({...deliveryAddress, phone: text})}
-            />
-            
-            <Text style={styles.formLabel}>Street Address *</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="House no., Building, Street"
-              value={deliveryAddress.street}
-              onChangeText={(text) => setDeliveryAddress({...deliveryAddress, street: text})}
-            />
-            
-            <Text style={styles.formLabel}>City *</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Enter city"
-              value={deliveryAddress.city}
-              onChangeText={(text) => setDeliveryAddress({...deliveryAddress, city: text})}
-            />
-            
-            <View style={styles.rowInputs}>
-              <View style={styles.halfInput}>
-                <Text style={styles.formLabel}>State</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="State"
-                  value={deliveryAddress.state}
-                  onChangeText={(text) => setDeliveryAddress({...deliveryAddress, state: text})}
-                />
-              </View>
-              <View style={styles.halfInput}>
-                <Text style={styles.formLabel}>Pincode *</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Pincode"
-                  keyboardType="number-pad"
-                  value={deliveryAddress.pincode}
-                  onChangeText={(text) => setDeliveryAddress({...deliveryAddress, pincode: text})}
-                />
-              </View>
-            </View>
-          </View>
         </View>
-
-        {/* Payment Methods Section */}
-        <View style={styles.section}>
-          <View style={styles.sectionTitleRow}>
-            <Ionicons name="card-outline" size={20} color={colors.primary} />
-            <Text style={styles.sectionTitle}>Payment Method</Text>
-          </View>
-          
-          {/* Subscription Balance - Show if user has ANY active subscription */}
-          {activeSubs.length > 0 && totalSubBalance > 0 && (
-            <TouchableOpacity
-              style={[styles.paymentMethod, selectedPayment?.type === 'subscription' && styles.selectedPayment]}
-              onPress={() => setSelectedPayment({ id: 'subscription', name: 'Pay from Subscription Balance', icon: 'star', type: 'subscription' })}
-            >
-              <View style={[styles.paymentIconContainer, { backgroundColor: colors.primary }]}>
-                <Ionicons name="star" size={20} color={colors.white} />
-              </View>
-              <View style={styles.paymentDetails}>
-                <Text style={styles.paymentName}>Subscription Balance</Text>
-                <Text style={styles.paymentDescription}>
-                  Total Available: ₹{totalSubBalance.toLocaleString('en-IN')}
-                  {activeSubs.length > 1 ? ` (${activeSubs.length} plans combined)` : ''}
-                </Text>
-                {totalSubBalance < total && (
-                  <Text style={[styles.paymentDescription, { color: colors.primary }]}>
-                    ₹{(total - totalSubBalance).toLocaleString('en-IN')} extra will be charged online
-                  </Text>
-                )}
-              </View>
-              {selectedPayment?.type === 'subscription' && (
-                <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
-              )}
-            </TouchableOpacity>
-          )}
-          
-          {/* Wallet */}
-          <TouchableOpacity
-            style={[styles.paymentMethod, selectedPayment?.type === 'wallet' && styles.selectedPayment, walletBalance === 0 && styles.disabledPayment]}
-            onPress={() => walletBalance > 0 && setSelectedPayment({ id: 'wallet', name: 'Wallet', icon: 'wallet', type: 'wallet' })}
-            disabled={walletBalance === 0}
+      ) : (
+        <>
+          <ScrollView
+            ref={scrollRef}
+            style={styles.body}
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
           >
-            <View style={[styles.paymentIconContainer, { backgroundColor: colors.success }]}>
-              <Ionicons name="wallet" size={20} color={colors.white} />
-            </View>
-            <View style={styles.paymentDetails}>
-              <View style={styles.paymentNameRow}>
-                <Text style={styles.paymentName}>Wallet</Text>
-                <Text style={[styles.walletBalance, walletBalance === 0 && styles.insufficientBalance]}>
-                  ₹{walletBalance.toLocaleString()}
-                </Text>
-              </View>
-              <Text style={styles.paymentDescription}>
-                {walletBalance === 0 ? 'Insufficient balance' : 'Pay instantly from your wallet balance'}
-              </Text>
-            </View>
-            {selectedPayment?.type === 'wallet' && (
-              <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
-            )}
-          </TouchableOpacity>
-          
-          {/* Online Payment (Razorpay / UPI QR Code) - Commented out for now
-          <TouchableOpacity
-            style={[styles.paymentMethod, selectedPayment?.type === 'razorpay' && styles.selectedPayment]}
-            onPress={() => setSelectedPayment({ id: 'razorpay', name: 'Online Payment', icon: 'qr-code', type: 'razorpay' })}
-          >
-            <View style={[styles.paymentIconContainer, { backgroundColor: '#059669' }]}>
-              <Ionicons name="qr-code" size={20} color="#fff" />
-            </View>
-            <View style={styles.paymentDetails}>
-              <Text style={styles.paymentName}>Online Payment</Text>
-              <Text style={styles.paymentDescription}>PhonePe • GPay • Paytm • UPI QR Code</Text>
-            </View>
-            {selectedPayment?.type === 'razorpay' && (
-              <Ionicons name="checkmark-circle" size={20} color="#FF6B00" />
-            )}
-          </TouchableOpacity>
-          */}
-          
-          {/* COD */}
-          <TouchableOpacity
-            style={[styles.paymentMethod, selectedPayment?.type === 'cod' && styles.selectedPayment]}
-            onPress={() => setSelectedPayment({ id: 'cod', name: 'Cash on Delivery', icon: 'cash', type: 'cod' })}
-          >
-            <View style={[styles.paymentIconContainer, { backgroundColor: colors.success }]}>
-              <Ionicons name="cash" size={20} color={colors.white} />
-            </View>
-            <View style={styles.paymentDetails}>
-              <Text style={styles.paymentName}>Cash on Delivery</Text>
-              <Text style={styles.paymentDescription}>Pay when your order arrives</Text>
-            </View>
-            {selectedPayment?.type === 'cod' && (
-              <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
-            )}
-          </TouchableOpacity>
-        </View>
-
-        {/* Order Summary Section */}
-        <View style={[styles.section, styles.orderSummarySection]}>
-          <Text style={styles.sectionTitle}>Order Summary</Text>
-          
-          {/* Cart Items */}
-          <View style={styles.cartItemsContainer}>
-            {cartItems.map(item => {
-              const itemTotal = getCartUnitPrice(item) * item.quantity;
-              return (
-                <View key={item.id} style={{ marginBottom: 10 }}>
-                  <View style={styles.orderItem}>
-                    <View style={styles.itemInfo}>
-                      <Text style={styles.itemName}>{item.name}</Text>
-                      <Text style={styles.itemQuantity}>x{item.quantity}</Text>
-                    </View>
-                    <Text style={styles.itemPrice}>₹{itemTotal.toFixed(0)}</Text>
-                  </View>
-                  
-                </View>
-              );
-            })}
-          </View>
-          
-          <View style={styles.divider} />
-          
-          {/* Bill Breakdown - Exact website match */}
-          <View style={styles.billBreakdown}>
-            <View style={styles.billRow}>
-              <Text style={styles.billLabel}>Subtotal</Text>
-              <Text style={styles.billValue}>₹{totalAmount.toFixed(2)}</Text>
-            </View>
-
-            {/* Delivery Fee Breakdown */}
-            {isFetchingDeliveryFee ? (
-              <View style={styles.billRow}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <Ionicons name="bicycle-outline" size={15} color={colors.primary} />
-                  <Text style={[styles.billLabel, { color: colors.primary }]}>Delivery Fee</Text>
-                </View>
-                <ActivityIndicator size="small" color={colors.primary} />
-              </View>
-            ) : deliveryPricing ? (
-              <View style={styles.billRow}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <Ionicons name="bicycle-outline" size={15} color={colors.primary} />
-                  <Text style={[styles.billLabel, { color: colors.primary }]}>
-                    Delivery Fee
-                    {deliveryPricing.distanceKm > 0 ? ` (${deliveryPricing.distanceKm} km)` : ''}
-                  </Text>
-                </View>
-                {deliveryPricing.serviceable ? (
-                  <Text style={[styles.billValue, { color: colors.primary, fontFamily: fonts.bold }]}>₹{deliveryPricing.customerFee}</Text>
-                ) : (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                    <Ionicons name="ban-outline" size={14} color={colors.danger} />
-                    <Text style={[styles.billValue, { color: colors.danger, fontFamily: fonts.bold }]}>Not Serviceable</Text>
-                  </View>
-                )}
-              </View>
-            ) : (serverQuote?.deliveryFee ?? deliveryFee) > 0 ? (
-              <View style={styles.billRow}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                  <Ionicons name="bicycle-outline" size={15} color={colors.primary} />
-                  <Text style={[styles.billLabel, { color: colors.primary }]}>Delivery Fee</Text>
-                </View>
-                <Text style={[styles.billValue, { color: colors.primary, fontFamily: fonts.bold }]}>₹{serverQuote?.deliveryFee ?? deliveryFee}</Text>
-              </View>
+            {notServiceable ? (
+              <Notice
+                tone="danger"
+                icon="warning"
+                title={`Outside our ${SERVICE_RADIUS_KM} km delivery area`}
+                message={`This kitchen is ${distanceKm} km from your location. Choose a closer kitchen or change your delivery location.`}
+              />
             ) : null}
 
-            <View style={[styles.billRow, styles.totalRow]}>
-              <Text style={styles.totalLabel}>You pay</Text>
-              <Text style={styles.totalValue}>₹{payableAmount.toFixed(2)}</Text>
-            </View>
-            {quoteProblem ? (
-              <Text style={{ color: colors.danger, fontSize: 12, marginTop: 6 }} accessibilityRole="alert">{quoteProblem}</Text>
-            ) : null}
+            {/* ─── Delivery address ─── */}
+            <View style={styles.card}>
+              <CardTitle
+                icon="location"
+                title="Delivery address"
+                right={distanceKm != null && !notServiceable ? <Text style={styles.distance}>{distanceKm} km away</Text> : null}
+              />
+              <TouchableOpacity
+                style={[styles.gps, isDetectingLocation && { opacity: 0.7 }]}
+                onPress={handleDetectLocation}
+                disabled={isDetectingLocation}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityState={{ busy: isDetectingLocation }}
+              >
+                {isDetectingLocation ? <ActivityIndicator size="small" color={colors.primary} /> : <Ionicons name="locate" size={18} color={colors.primary} />}
+                <Text style={styles.gpsText}>{isDetectingLocation ? 'Finding your location…' : 'Use my current location'}</Text>
+              </TouchableOpacity>
+              {userLocation ? (
+                <View style={styles.map}>
+                  <DeliveryMap userCoords={userLocation} height={140} />
+                </View>
+              ) : null}
 
-          </View>
-          
-          {/* Wallet Info */}
-          {selectedPayment?.type === 'wallet' && (
-            <View style={styles.walletInfoCard}>
-              <View style={styles.walletInfoRow}>
-                <Text style={styles.walletInfoLabel}>Wallet Balance</Text>
-                <Text style={styles.walletInfoValue}>₹{walletBalance.toLocaleString()}</Text>
-              </View>
-              <View style={styles.walletInfoRow}>
-                <Text style={styles.walletInfoLabel}>After Payment</Text>
-                <Text style={styles.walletInfoValue}>₹{(walletBalance - payableAmount).toFixed(0)}</Text>
-              </View>
-            </View>
-          )}
+              {savedAddresses.length > 0 ? (
+                <View style={styles.saved}>
+                  <Text style={type.label}>Saved addresses</Text>
+                  <View style={styles.savedChips}>
+                    {savedAddresses.map((a) => (
+                      <Chip
+                        key={a._id}
+                        label={`${(a.label || 'other').replace(/^\w/, (l) => l.toUpperCase())} · ${a.city}`}
+                        icon={a.label === 'home' ? 'home-outline' : a.label === 'work' ? 'briefcase-outline' : 'location-outline'}
+                        selected={deliveryAddress.street === streetOf(a) && deliveryAddress.pincode === a.pincode}
+                        onPress={() => applySavedAddress(a)}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
 
-          {/* Subscription Info */}
-          {selectedPayment?.type === 'subscription' && (
-            <View style={styles.walletInfoCard}>
-              {activeSubs.length > 1 && (
-                <View style={styles.subBreakdownHeader}>
-                  <Text style={styles.subBreakdownTitle}>Your Subscription Plans</Text>
-                  {activeSubs.map((s, i) => (
-                    <View key={i} style={styles.subBreakdownRow}>
-                      <Text style={styles.subBreakdownName}>
-                        {s.homeChef?.shopName || s.homeChef?.businessName || `Plan ${i + 1}`}
-                      </Text>
-                      <Text style={styles.subBreakdownAmount}>
-                        ₹{(s.remainingBalance || 0).toLocaleString('en-IN')}
-                      </Text>
-                    </View>
-                  ))}
-                  <View style={styles.subDivider} />
-                </View>
-              )}
-              <View style={styles.walletInfoRow}>
-                <Text style={styles.walletInfoLabel}>Total Sub Balance</Text>
-                <Text style={[styles.walletInfoValue, { color: colors.primary }]}>₹{totalSubBalance.toLocaleString('en-IN')}</Text>
+              <Input label="Street address" required icon="home-outline" placeholder="House no., building, street" value={deliveryAddress.street} onChangeText={setField('street')} error={requiredError(deliveryAddress.street, 'Enter your street address')} autoComplete="street-address" style={styles.field} />
+              <View style={styles.fieldRow}>
+                <Input label="City" required placeholder="City" value={deliveryAddress.city} onChangeText={setField('city')} error={requiredError(deliveryAddress.city, 'Enter your city')} style={[styles.field, { flex: 1 }]} />
+                <Input label="Pincode" required placeholder="Pincode" keyboardType="number-pad" value={deliveryAddress.pincode} onChangeText={setField('pincode')} error={requiredError(deliveryAddress.pincode, 'Enter your pincode')} autoComplete="postal-code" style={[styles.field, { flex: 1 }]} />
               </View>
-              <View style={styles.walletInfoRow}>
-                <Text style={styles.walletInfoLabel}>Order Total</Text>
-                <Text style={styles.walletInfoValue}>₹{total.toLocaleString('en-IN')}</Text>
-              </View>
-              {totalSubBalance >= total ? (
-                <View style={styles.walletInfoRow}>
-                  <Text style={styles.walletInfoLabel}>Remaining After Order</Text>
-                  <Text style={[styles.walletInfoValue, { color: colors.success }]}>₹{(totalSubBalance - total).toLocaleString('en-IN')}</Text>
-                </View>
-              ) : (
-                <View style={[styles.walletInfoRow, { backgroundColor: colors.primarySoft, padding: 8, borderRadius: 8, marginTop: 4 }]}>
-                  <Text style={[styles.walletInfoLabel, { color: colors.primary }]}>Extra to Pay Online</Text>
-                  <Text style={[styles.walletInfoValue, { color: colors.primary }]}>₹{(total - totalSubBalance).toLocaleString('en-IN')}</Text>
-                </View>
-              )}
-              <Text style={styles.subscriptionNote}>
-                {totalSubBalance >= total 
-                  ? 'Full amount covered by subscription balance'
-                  : `₹${totalSubBalance} from subscription + ₹${total - totalSubBalance} via Razorpay`
+              <Input label="State" placeholder="State" value={deliveryAddress.state} onChangeText={setField('state')} style={styles.field} />
+              <Divider style={{ marginBottom: spacing.md }} />
+              <Input label="Name" required icon="person-outline" placeholder="Who is receiving the order?" value={deliveryAddress.name} onChangeText={setField('name')} autoComplete="name" style={styles.field} />
+              <Input label="Phone number" required icon="call-outline" placeholder="The rider will call this number" keyboardType="phone-pad" value={deliveryAddress.phone} onChangeText={setField('phone')} autoComplete="tel" style={{ marginBottom: 0 }} />
+            </View>
+
+            {/* ─── Payment ─── */}
+            <View onLayout={(e) => { paymentY.current = e.nativeEvent.layout.y; }} style={styles.group} accessibilityRole="radiogroup">
+              <Text style={styles.groupTitle} accessibilityRole="header">Payment method</Text>
+
+              {hasSubscription ? (
+                <PaymentOption
+                  dark
+                  icon="star"
+                  title="Subscription balance"
+                  value={formatPrice(totalSubBalance)}
+                  text={
+                    subShortfall > 0
+                      ? `${formatPrice(subShortfall)} extra will be charged online`
+                      : `Covers this order${serverQuote?.subscription?.daysUsed ? ` · uses ${serverQuote.subscription.daysUsed} plan ${serverQuote.subscription.daysUsed === 1 ? 'day' : 'days'}` : ''}`
+                  }
+                  selected={selectedPayment?.type === 'subscription'}
+                  onPress={() => setSelectedPayment({ id: 'subscription', name: 'Pay from Subscription Balance', icon: 'star', type: 'subscription' })}
+                >
+                </PaymentOption>
+              ) : null}
+
+              <PaymentOption
+                icon="wallet"
+                title="Wallet"
+                value={formatPrice(walletBalance)}
+                text={
+                  walletBalance === 0 ? 'No balance yet'
+                  : walletShortfall > 0 ? `${formatPrice(walletShortfall)} short of this order`
+                  : `${formatPrice(walletBalance - total)} left after this order`
                 }
-              </Text>
-            </View>
-          )}
-          
-        </View>
-      </ScrollView>
+                warn={walletBalance > 0 && walletShortfall > 0}
+                selected={selectedPayment?.type === 'wallet'}
+                disabled={walletBalance === 0}
+                onPress={() => setSelectedPayment({ id: 'wallet', name: 'Wallet', icon: 'wallet', type: 'wallet' })}
+              />
 
-      {/* Fixed Bottom Payment Bar */}
-      <View style={styles.fixedBottomContainer}>
-          {deliveryPricing && !deliveryPricing.serviceable && (
-            <View style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              backgroundColor: colors.dangerSoft,
-              borderColor: colors.danger,
-              borderWidth: 1,
-              borderRadius: 8,
-              padding: 10,
-              marginBottom: 10,
-              gap: 8,
-            }}>
-              <Ionicons name="warning-outline" size={18} color={colors.danger} />
-              <Text style={{ flex: 1, color: colors.danger, fontSize: 12, fontFamily: fonts.semiBold }}>
-                Delivery unavailable ({deliveryPricing.distanceKm} km away). We deliver strictly within {SERVICE_RADIUS_KM} km.
-              </Text>
-            </View>
-          )}
+              {/* Online payment (Razorpay / UPI QR) is switched off for now. To bring it back:
+              <PaymentOption icon="qr-code" title="Online payment" text="PhonePe, GPay, Paytm or any UPI app"
+                selected={selectedPayment?.type === 'razorpay'}
+                onPress={() => setSelectedPayment({ id: 'razorpay', name: 'Online Payment', icon: 'qr-code', type: 'razorpay' })} />
+              */}
 
-          <TouchableOpacity 
-            style={[
-              styles.payButton, 
-              (loading || (deliveryPricing && !deliveryPricing.serviceable)) && styles.buttonDisabled,
-              deliveryPricing && !deliveryPricing.serviceable && { backgroundColor: colors.borderStrong }
-            ]} 
-            onPress={handlePlaceOrder}
-            disabled={loading || !!(deliveryPricing && !deliveryPricing.serviceable)}
-          >
-            {loading ? (
-              <ActivityIndicator color={colors.white} />
-            ) : deliveryPricing && !deliveryPricing.serviceable ? (
-              <>
-                <Ionicons name="ban" size={20} color={colors.white} />
-                <Text style={styles.payButtonText}>
-                  Not Serviceable ({deliveryPricing.distanceKm} km {'>'} {SERVICE_RADIUS_KM} km)
-                </Text>
-              </>
-            ) : (
-              <>
-                <Text style={styles.payButtonText}>
-                  {selectedPayment?.type === 'subscription'
-                    ? totalSubBalance >= total
-                      ? `Pay ₹${total} from Subscription`
-                      : `Pay ₹${totalSubBalance} Sub + ₹${total - totalSubBalance} Online`
-                    : selectedPayment?.type === 'wallet' ? `Pay ₹${payableAmount} from Wallet`
-                    : selectedPayment?.type === 'cod' ? 'Place Order (COD)'
-                    : `Pay ₹${payableAmount}`}
-                </Text>
-                <Ionicons name="arrow-forward" size={20} color={colors.white} />
-              </>
-            )}
-          </TouchableOpacity>
-          
-          <Text style={styles.paymentNote}>
-            {deliveryPricing && !deliveryPricing.serviceable ? 'Please remove items from distant sellers to place an order.' :
-             selectedPayment?.type === 'subscription' ? 'Using your subscription balance. Days will be deducted.' :
-             selectedPayment?.type === 'wallet' ? 'Instant payment from your wallet' :
-             selectedPayment?.type === 'cod' ? 'Pay cash when your order is delivered' :
-             'Secure online payment via UPI QR Code'}
-          </Text>
-      </View>
+              <PaymentOption
+                icon="cash"
+                title="Cash on delivery"
+                text="Pay when your order arrives"
+                selected={selectedPayment?.type === 'cod'}
+                onPress={() => setSelectedPayment({ id: 'cod', name: 'Cash on Delivery', icon: 'cash', type: 'cod' })}
+              />
+            </View>
+
+            {/* ─── Summary and bill ─── */}
+            <View style={styles.card}>
+              <CardTitle icon="receipt" title="Order summary" />
+              {cartItems.map(item => (
+                <View key={item.id} style={styles.line}>
+                  <VegIndicator isVeg={!!item.isVeg} size={13} />
+                  <Text style={[type.small, { flex: 1 }]} numberOfLines={2}>{item.name}</Text>
+                  <Text style={styles.qty}>× {item.quantity}</Text>
+                  <Text style={styles.linePrice}>{formatPrice(getCartUnitPrice(item) * item.quantity)}</Text>
+                </View>
+              ))}
+              <Divider style={{ marginVertical: spacing.md }} />
+              <PriceRow label="Item total" value={formatPrice(serverQuote?.subtotal ?? totalAmount)} />
+              {isFetchingDeliveryFee ? (
+                <View style={styles.feeLoading}>
+                  <Text style={[type.small, { color: colors.textSecondary }]}>Delivery fee</Text>
+                  <ActivityIndicator size="small" color={colors.primary} />
+                </View>
+              ) : notServiceable ? (
+                <PriceRow label="Delivery fee" value="Not available" tone="danger" />
+              ) : (
+                <PriceRow
+                  label={distanceKm ? `Delivery fee (${distanceKm} km)` : 'Delivery fee'}
+                  value={shownDeliveryFee > 0 ? formatPrice(shownDeliveryFee) : 'Free'}
+                  tone={shownDeliveryFee > 0 ? 'default' : 'success'}
+                />
+              )}
+              {shownTaxes >= 0.01 ? <PriceRow label="GST" value={formatPrice(shownTaxes)} /> : null}
+              {subscriptionAmount > 0 ? <PriceRow label="From subscription" value={`- ${formatPrice(subscriptionAmount)}`} tone="success" /> : null}
+              {walletAmount > 0 ? <PriceRow label="From wallet" value={`- ${formatPrice(walletAmount)}`} tone="success" /> : null}
+              <Divider style={{ marginVertical: spacing.sm }} />
+              <PriceRow label="You pay" value={formatPrice(payableAmount)} emphasis />
+              {quoteProblem ? <Notice tone="danger" message={quoteProblem} style={{ marginTop: spacing.sm }} /> : null}
+            </View>
+          </ScrollView>
+
+          <StickyFooter style={styles.payBar}>
+            <TouchableOpacity
+              style={styles.method}
+              onPress={() => scrollRef.current?.scrollTo({ y: Math.max(0, paymentY.current - spacing.lg), animated: true })}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={`Paying with ${methodLabel}. Tap to change`}
+            >
+              <View style={styles.methodTop}>
+                <Ionicons name={methodIcon} size={14} color={colors.textSecondary} />
+                <Text style={type.caption}>Pay using</Text>
+                <Ionicons name="chevron-up" size={12} color={colors.textSecondary} />
+              </View>
+              <Text style={type.label} numberOfLines={1}>{methodLabel}</Text>
+            </TouchableOpacity>
+            <Button
+              title={notServiceable ? 'Not deliverable here' : payableAmount > 0 ? `Place order · ${formatPrice(payableAmount)}` : 'Place order'}
+              onPress={handlePlaceOrder}
+              loading={loading}
+              disabled={notServiceable}
+              style={styles.payButton}
+            />
+          </StickyFooter>
+        </>
+      )}
 
       {/* Online UPI QR Payment Modal */}
       <OnlinePaymentModal
@@ -1013,7 +868,8 @@ export function CheckoutScreen() {
                 fullAddress: `${deliveryAddress.street?.trim() || ''}, ${deliveryAddress.city?.trim() || 'Chandigarh'}, ${deliveryAddress.pincode?.trim() || ''}`.replace(/^, |, $/, ''),
                 location: userLocation ? { type: 'Point', coordinates: [userLocation[0], userLocation[1]] } : undefined,
               },
-              paymentMethod: 'online',
+              // Hybrid: the plan pays its part, this transfer the rest
+              paymentMethod: selectedPayment?.type === 'subscription' ? 'hybrid' : 'online',
               transactionId: txnId || `UPI_${Date.now()}`,
               totalAmount: total,
               subtotal: totalAmount,
@@ -1028,6 +884,7 @@ export function CheckoutScreen() {
               total: total,
               // Manual UPI payments are confirmed by Dabba Nation, so the order starts as payment-pending
               paymentMethodName: orderResponse.order?.paymentStatus === 'paid' ? 'Online UPI Payment' : 'Online UPI · awaiting confirmation',
+              subscriptionUsed: Number(orderResponse.billing?.subscriptionUsed) || 0,
             });
           } catch (err: any) {
             Alert.alert('Error', err.message || 'Failed to place order');
@@ -1035,544 +892,149 @@ export function CheckoutScreen() {
         }}
       />
 
-      {/* ─── Order Placed Success Modal ─── */}
-      <Modal
-        visible={!!successOrderData}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setSuccessOrderData(null)}
-      >
-        <View style={styles.successModalOverlay}>
-          <View style={styles.successModalCard}>
-            <View style={styles.successIconBadge}>
-              <Ionicons name="checkmark-circle" size={68} color={colors.success} />
-            </View>
-
-            <Text style={styles.successModalTitle}>Order Placed!</Text>
-            <Text style={styles.successModalSubtitle}>
-              Your order has been placed successfully.
-            </Text>
-
-            <View style={styles.successOrderBox}>
-              <View style={styles.successRow}>
-                <Text style={styles.successRowLabel}>Order Number</Text>
-                <Text style={styles.successRowValue}>#{successOrderData?.orderNumber}</Text>
-              </View>
-              <View style={styles.successRow}>
-                <Text style={styles.successRowLabel}>Total Amount</Text>
-                <Text style={[styles.successRowValue, { color: colors.primary, fontFamily: fonts.heavy }]}>
-                  ₹{successOrderData?.total}
-                </Text>
-              </View>
-              <View style={styles.successRow}>
-                <Text style={styles.successRowLabel}>Payment Method</Text>
-                <Text style={styles.successRowValue}>{successOrderData?.paymentMethodName}</Text>
-              </View>
-            </View>
-
-            <TouchableOpacity
-              style={styles.successPrimaryBtn}
-              onPress={() => {
-                setSuccessOrderData(null);
-                navigation.navigate('MainTabs' as any, { screen: 'Orders' });
-              }}
-            >
-              <Ionicons name="bag-handle" size={18} color={colors.white} />
-              <Text style={styles.successPrimaryBtnText}>View & Track Orders</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.successSecondaryBtn}
-              onPress={() => {
-                setSuccessOrderData(null);
-                navigation.navigate('MainTabs' as any, { screen: 'Home' });
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-                <Ionicons name="home-outline" size={16} color={colors.textSecondary} />
-                <Text style={styles.successSecondaryBtnText}>Back to Home</Text>
-              </View>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      <OrderPlacedModal order={successOrderData} onOrders={() => leaveTo('Orders')} onHome={() => leaveTo('Home')} />
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.canvas,
-  },
-  headerSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    gap: 12,
-  },
-  backButton: {
-    padding: 4,
-  },
-  pageTitle: {
-    fontSize: 20,
-    fontFamily: fonts.displayBold,
-    color: colors.text,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  section: {
-    backgroundColor: colors.surface,
-    marginHorizontal: 16,
-    marginBottom: 16,
-    borderRadius: 12,
-    padding: 16,
-  },
-  orderSummarySection: {
-    marginBottom: 24,
-  },
-  sectionTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 16,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontFamily: fonts.displayBold,
-    color: colors.text,
-  },
-  locationButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    gap: 8,
-    backgroundColor: colors.inputFill,
-  },
-  locationButtonText: {
-    fontSize: 14,
-    color: colors.text,
-    fontFamily: fonts.medium,
-  },
-  locationHint: {
-    fontSize: 12, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 4,
-    marginBottom: 16,
-  },
-  addressCard: {
-    backgroundColor: colors.inputFill,
-    padding: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.primary,
-  },
-  addressName: {
-    fontSize: 16,
-    fontFamily: fonts.semiBold,
-    color: colors.text,
-  },
-  addressPhone: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-    marginVertical: 2,
-  },
-  addressText: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-    lineHeight: 20,
-  },
-  addAddressButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 16,
-    borderWidth: 1,
-    borderColor: colors.primary,
-    borderRadius: 8,
-    borderStyle: 'dashed',
-    gap: 8,
-  },
-  addAddressText: {
-    fontSize: 16,
-    color: colors.primary,
-    fontFamily: fonts.semiBold,
-  },
-  changeAddressButton: {
-    marginTop: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    backgroundColor: colors.primarySoft,
-    borderRadius: 6,
-    alignSelf: 'flex-start',
-  },
-  changeAddressText: {
-    fontSize: 14,
-    color: colors.primary,
-    fontFamily: fonts.medium,
-  },
-  addressForm: {
-    marginTop: 8,
-  },
-  formLabel: {
-    fontSize: 14,
-    fontFamily: fonts.medium,
-    color: colors.text,
-    marginBottom: 6,
-    marginTop: 12,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.text,
-    backgroundColor: colors.inputFill,
-  },
-  rowInputs: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  halfInput: {
-    flex: 1,
-  },
-  saveAddressButton: {
-    backgroundColor: colors.primary,
-    paddingVertical: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-    marginTop: 20,
-  },
-  saveAddressText: {
-    color: colors.white,
-    fontSize: 16,
-    fontFamily: fonts.semiBold,
-  },
-  cancelButton: {
-    paddingVertical: 12,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  cancelButtonText: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    fontFamily: fonts.medium,
-  },
-  paymentMethod: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-    borderWidth: 2,
-    borderColor: colors.border,
-    borderRadius: 12,
-    marginBottom: 12,
-    gap: 12,
-  },
-  selectedPayment: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primarySoft,
-  },
-  disabledPayment: {
-    opacity: 0.6,
-  },
-  paymentIconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.success,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  paymentDetails: {
-    flex: 1,
-  },
-  paymentNameRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  paymentName: {
-    fontSize: 14,
-    fontFamily: fonts.semiBold,
-    color: colors.text,
-  },
-  walletBalance: {
-    fontSize: 14,
-    fontFamily: fonts.semiBold,
-    color: colors.success,
-  },
-  insufficientBalance: {
-    color: colors.danger,
-  },
-  paymentDescription: {
-    fontSize: 12, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  cartItemsContainer: {
-    marginBottom: 12,
-  },
-  orderItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 8,
-  },
-  itemInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  itemName: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-  },
-  itemQuantity: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-  },
-  itemPrice: {
-    fontSize: 14,
-    fontFamily: fonts.semiBold,
-    color: colors.text,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginVertical: 12,
-  },
-  billBreakdown: {
-    marginBottom: 12,
-  },
-  billRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  billLabel: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-  },
-  billValue: {
-    fontSize: 14,
-    color: colors.text,
-    fontFamily: fonts.medium,
-  },
-  totalRow: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: 12,
-    marginTop: 8,
-  },
-  totalLabel: {
-    fontSize: 16,
-    fontFamily: fonts.bold,
-    color: colors.text,
-  },
-  totalValue: {
-    fontSize: 18,
-    fontFamily: fonts.bold,
-    color: colors.primary,
-  },
-  walletInfoCard: {
-    backgroundColor: colors.successSoft,
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 16,
-  },
-  walletInfoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  walletInfoLabel: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-  },
-  walletInfoValue: {
-    fontSize: 14,
-    fontFamily: fonts.semiBold,
-    color: colors.text,
-  },
-  subscriptionNote: {
-    fontSize: 12, fontFamily: fonts.regular,
-    color: colors.primary,
-    marginTop: 8,
-    fontStyle: 'italic',
-  },
-  subBreakdownHeader: {
-    marginBottom: 8,
-  },
-  subBreakdownTitle: {
-    fontSize: 13,
-    fontFamily: fonts.semiBold,
-    color: colors.primary,
-    marginBottom: 6,
-  },
-  subBreakdownRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  subBreakdownName: {
-    fontSize: 12, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-  },
-  subBreakdownAmount: {
-    fontSize: 12,
-    fontFamily: fonts.semiBold,
-    color: colors.primary,
-  },
-  subDivider: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginVertical: 8,
-  },
-  payButton: {
-    backgroundColor: colors.primary,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 16,
-    borderRadius: 12,
-    marginTop: 10,
-    marginBottom: 10,
-    gap: 10,
-  },
-  locationButtonDisabled: {
-    opacity: 0.7,
-    backgroundColor: colors.inputFill,
-  },
-  buttonDisabled: {
-    backgroundColor: colors.primaryDisabled,
-  },
-  payButtonText: {
-    fontSize: 16,
-    fontFamily: fonts.semiBold,
-    color: colors.white,
-  },
-  paymentNote: {
-    fontSize: 12, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 12,
-  },
-  fixedBottomContainer: {
-    backgroundColor: colors.surface,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: Platform.OS === 'ios' ? 24 : 16,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    ...Platform.select({
-      ios: { shadowColor: '#403126', shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.08, shadowRadius: 8 },
-      android: { elevation: 8 },
-      web: { boxShadow: '0px -4px 8px rgba(0,0,0,0.08)' },
-    }),
-  },
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
-  // ─── Order Success Popup Modal ───────────────────
-  successModalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  successModalCard: {
-    backgroundColor: colors.surface,
-    borderRadius: 24,
-    padding: 24,
-    width: '100%',
-    maxWidth: 400,
-    alignItems: 'center',
-    shadowColor: '#403126',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
-    elevation: 10,
-  },
-  successIconBadge: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    backgroundColor: colors.successSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-    borderWidth: 2,
-    borderColor: colors.successSoft,
-  },
-  successModalTitle: {
-    fontSize: 22,
-    fontFamily: fonts.displayBold,
-    color: colors.text,
-    marginBottom: 4,
-    textAlign: 'center',
-  },
-  successModalSubtitle: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-    marginBottom: 20,
-    textAlign: 'center',
-  },
-  successOrderBox: {
-    backgroundColor: colors.inputFill,
-    borderRadius: 16,
-    padding: 16,
-    width: '100%',
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  successRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
-  successRowLabel: {
-    fontSize: 13, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-  },
-  successRowValue: {
-    fontSize: 14,
-    fontFamily: fonts.bold,
-    color: colors.text,
-  },
-  successPrimaryBtn: {
-    backgroundColor: colors.primary,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 16,
-    paddingHorizontal: 20,
-    borderRadius: 14,
-    width: '100%',
-    gap: 8,
-    marginBottom: 10,
-  },
-  successPrimaryBtnText: {
-    fontSize: 15,
-    fontFamily: fonts.bold,
-    color: colors.white,
-  },
-  successSecondaryBtn: {
-    paddingVertical: 10,
-  },
-  successSecondaryBtnText: {
-    fontSize: 14,
-    fontFamily: fonts.semiBold,
-    color: colors.textSecondary,
-  },
+const CardTitle: React.FC<{ icon: IconName; title: string; right?: React.ReactNode }> = ({ icon, title, right }) => (
+  <View style={styles.cardTitle}>
+    <Ionicons name={icon} size={18} color={colors.primary} />
+    <Text style={styles.cardTitleText} accessibilityRole="header">{title}</Text>
+    {right}
+  </View>
+);
+
+/** Radio card. `dark` is the espresso highlight used for the subscription balance. */
+const PaymentOption: React.FC<{
+  icon: IconName;
+  title: string;
+  text: string;
+  value?: string;
+  selected: boolean;
+  disabled?: boolean;
+  warn?: boolean;
+  dark?: boolean;
+  onPress: () => void;
+  children?: React.ReactNode;
+}> = ({ icon, title, text, value, selected, disabled, warn, dark, onPress, children }) => (
+  <TouchableOpacity
+    style={[styles.option, dark && styles.optionDark, selected && styles.optionSelected, selected && !dark && styles.optionTint, disabled && { opacity: 0.55 }]}
+    onPress={() => {
+      if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+      onPress();
+    }}
+    disabled={disabled}
+    activeOpacity={0.85}
+    accessibilityRole="radio"
+    accessibilityState={{ checked: selected, disabled: !!disabled }}
+    accessibilityLabel={[title, value, text].filter(Boolean).join(', ')}
+  >
+    <View style={styles.optionRow}>
+      <View style={[styles.optionIcon, dark && styles.optionIconDark]}>
+        <Ionicons name={icon} size={20} color={dark ? colors.warning : colors.successStrong} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[type.subheading, dark && { color: colors.textOnInk }]}>{title}</Text>
+        <Text style={[type.caption, dark && { color: colors.textOnInkMuted }, warn && { color: colors.danger }]}>{text}</Text>
+      </View>
+      {value ? <Text style={[type.price, dark && { color: colors.textOnInk }]}>{value}</Text> : null}
+      <Ionicons
+        name={selected ? 'radio-button-on' : 'radio-button-off'}
+        size={22}
+        color={selected ? (dark ? colors.textOnInk : colors.primary) : dark ? colors.textOnInkMuted : colors.textTertiary}
+      />
+    </View>
+    {children}
+  </TouchableOpacity>
+);
+
+const OrderPlacedModal: React.FC<{
+  order: { orderNumber: string; total: number; paymentMethodName: string; subscriptionUsed?: number } | null;
+  onOrders: () => void;
+  onHome: () => void;
+}> = ({ order, onOrders, onHome }) => {
+  const [pop] = useState(() => new Animated.Value(0));
+  const visible = !!order;
+  useEffect(() => {
+    if (!visible) return;
+    pop.setValue(0);
+    Animated.spring(pop, { toValue: 1, friction: 5, tension: 70, useNativeDriver: Platform.OS !== 'web' }).start();
+    if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  }, [visible, pop]);
+
+  const covered = order?.subscriptionUsed || 0;
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onOrders} statusBarTranslucent>
+      <View style={styles.placedOverlay}>
+        <View style={styles.placedCard}>
+          <Animated.View style={[styles.placedHalo, { transform: [{ scale: pop }] }]}>
+            <View style={styles.placedTick}>
+              <Ionicons name="checkmark" size={40} color={colors.white} />
+            </View>
+          </Animated.View>
+          <Text style={styles.placedTitle} accessibilityRole="header">Order placed!</Text>
+          <Text style={styles.placedText}>The kitchen has your order. We&apos;ll keep you posted at every step.</Text>
+          <View style={styles.placedBox}>
+            <PriceRow label="Order number" value={`#${order?.orderNumber ?? ''}`} />
+            <PriceRow label="Payment" value={order?.paymentMethodName ?? ''} />
+            {covered > 0 ? <PriceRow label="From your subscription" value={`- ${formatPrice(covered)}`} tone="success" /> : null}
+            <Divider style={{ marginVertical: spacing.xs }} />
+            <PriceRow label={covered > 0 ? 'Left to pay' : 'Total'} value={formatPrice(Math.max(0, (order?.total ?? 0) - covered))} emphasis />
+          </View>
+          <Button title="Track my order" icon="bicycle-outline" onPress={onOrders} fullWidth />
+          <Button title="Back to home" variant="tertiary" onPress={onHome} style={{ marginTop: spacing.xs }} />
+        </View>
+      </View>
+    </Modal>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.surface },
+  body: { flex: 1, backgroundColor: colors.canvas },
+  content: { padding: spacing.screen, gap: spacing.lg },
+
+  card: { ...surfaces.card, padding: spacing.lg },
+  cardTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md },
+  cardTitleText: { ...type.title, fontSize: 18, lineHeight: 24, flex: 1 },
+  distance: { ...type.caption, fontFamily: fonts.semiBold, color: colors.successStrong, backgroundColor: colors.successSoft, paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.pill, overflow: 'hidden' },
+
+  gps: { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, borderRadius: radius.pill, backgroundColor: colors.primarySoft, borderWidth: 1, borderColor: colors.primaryBorder, marginBottom: spacing.md },
+  gpsText: { ...type.label, color: colors.primaryInk },
+  map: { borderRadius: radius.md, overflow: 'hidden', marginBottom: spacing.md },
+  saved: { gap: spacing.sm, marginBottom: spacing.lg },
+  savedChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  field: { marginBottom: spacing.md },
+  fieldRow: { flexDirection: 'row', gap: spacing.md },
+
+  group: { gap: spacing.sm + 2 },
+  groupTitle: { ...type.title, fontSize: 18, lineHeight: 24 },
+  option: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1.5, borderColor: colors.border, padding: spacing.md + 2 },
+  optionTint: { backgroundColor: colors.primarySoft },
+  optionDark: { backgroundColor: colors.inkSurface, borderColor: colors.inkSurface },
+  optionSelected: { borderColor: colors.primary },
+  optionRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  optionIcon: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.successSoft, alignItems: 'center', justifyContent: 'center' },
+  optionIconDark: { backgroundColor: 'rgba(249,247,240,0.12)' },
+
+  line: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 5 },
+  qty: { ...type.small, color: colors.textSecondary },
+  linePrice: { ...type.price, fontSize: 14, minWidth: 56, textAlign: 'right' },
+  feeLoading: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6 },
+
+  payBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  method: { flex: 1, minHeight: 44, justifyContent: 'center' },
+  methodTop: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  payButton: { flex: 1.7 },
+
+  placedOverlay: { flex: 1, backgroundColor: colors.overlay, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
+  placedCard: { width: '100%', maxWidth: 400, alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: radius.xl + 4, padding: spacing.xxl, paddingBottom: spacing.md, ...elevation.raised },
+  placedHalo: { width: 96, height: 96, borderRadius: 48, backgroundColor: colors.successSoft, alignItems: 'center', justifyContent: 'center' },
+  placedTick: { width: 68, height: 68, borderRadius: 34, backgroundColor: colors.success, alignItems: 'center', justifyContent: 'center' },
+  placedTitle: { ...type.display, marginTop: spacing.lg },
+  placedText: { ...type.small, color: colors.textSecondary, textAlign: 'center', marginTop: spacing.xs },
+  placedBox: { alignSelf: 'stretch', backgroundColor: colors.inputFill, borderRadius: radius.lg, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, marginVertical: spacing.xl },
 });

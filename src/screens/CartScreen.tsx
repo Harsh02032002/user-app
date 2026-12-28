@@ -1,75 +1,73 @@
 import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  Alert,
-  Platform,
-} from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
-import { AppHeader } from '../components/common/AppHeader';
-import { useCart, getCartUnitPrice } from '../context/CartContext';
+import { Button, Divider, EmptyState, PriceRow, QuantityStepper, ScreenHeader, StickyFooter, VegIndicator } from '../components/common';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { LOCATION_COORDS_KEY } from '../utils/location';
+import { useCart, getCartUnitPrice, CartItem } from '../context/CartContext';
 import { getImageUrl } from '../config/api';
 import api from '../services/api';
-import { colors, fonts, radius, spacing, surfaces } from '../theme';
+import { colors, fonts, formatPrice, radius, spacing, surfaces, type } from '../theme';
+
+const itemKey = (item: CartItem, idx = 0) => String(item.id || (item as any)._id || item.menuItemId || item.name || idx);
 
 export function CartScreen() {
   const navigation = useNavigation<any>();
   const { items: cartItems, totalItems, totalAmount, updateQuantity, removeFromCart, clearCart } = useCart();
   const [gstSettings, setGstSettings] = useState<any>(null);
-  const [platformConfig, setPlatformConfig] = useState<any>(null);
+  const [delivery, setDelivery] = useState<{ fee: number; distanceKm: number } | null>(null);
 
   useEffect(() => {
-    fetchSettings();
+    api.user.getGSTSettings()
+      .then((res: any) => { if (res?.data) setGstSettings(res.data); })
+      .catch((e: any) => console.log('Error fetching GST settings in CartScreen:', e));
   }, []);
 
-  const fetchSettings = async () => {
-    try {
-      const [gstRes, platRes] = await Promise.all([
-        api.user.getGSTSettings(),
-        api.user.getPlatformConfig(),
-      ]);
-      if (gstRes?.data) setGstSettings(gstRes.data);
-      if (platRes?.data) setPlatformConfig(platRes.data);
-    } catch (e) {
-      console.log('Error fetching settings in CartScreen:', e);
-    }
-  };
+  const seller = cartItems.find((i) => !!i.sellerId);
+  const sellerId = seller?.sellerId;
+
+  // The same distance-based fee checkout uses, so the two screens agree
+  useEffect(() => {
+    if (!sellerId) return;
+    let active = true;
+    (async () => {
+      try {
+        const saved = await AsyncStorage.getItem(LOCATION_COORDS_KEY);
+        const coords = saved ? JSON.parse(saved) : null;
+        const res = coords?.lat && coords?.lng
+          ? await api.user.calculateDeliveryFee({ sellerId, customerLng: coords.lng, customerLat: coords.lat })
+          : null;
+        if (active) setDelivery(res?.success && res.serviceable && res.customerFee != null ? { fee: Number(res.customerFee), distanceKm: res.distanceKm } : null);
+      } catch {
+        if (active) setDelivery(null);
+      }
+    })();
+    return () => { active = false; };
+  }, [sellerId]);
 
   const foodGstEnabled = gstSettings?.foodGSTEnabled ?? false;
   const foodGstRate = foodGstEnabled
     ? ((Number(gstSettings?.foodCGSTRate) || 0) + (Number(gstSettings?.foodSGSTRate) || 0))
     : 0;
 
-  const deliveryFee = platformConfig?.deliveryFee != null ? Number(platformConfig.deliveryFee) : 0;
-  const platformFee = platformConfig?.platformFee != null ? Number(platformConfig.platformFee) : 0;
+  const deliveryFee = delivery?.fee ?? 0;
   const gst = foodGstEnabled ? Math.round(totalAmount * (foodGstRate / 100)) : 0;
 
-  // Delivery & Platform fees are added to total when configured by admin, but hidden from the itemized UI breakdown list
-  const total = totalAmount + deliveryFee + platformFee + gst;
+  // The platform fee is a settlement figure the backend never charges to the customer (see
+  // order-pricing.service.js), so it is not part of this total. Checkout works the same way.
+  const total = totalAmount + deliveryFee + gst;
+  const savings = cartItems.reduce((sum, i) => sum + Math.max(0, Number(i.price) - getCartUnitPrice(i)) * i.quantity, 0);
 
-  const handleQuantityChange = (id: string, change: number) => {
-    const item = cartItems.find(i => String(i.id || (i as any)._id || i.name) === String(id));
-    if (item) {
-      updateQuantity(String(id), item.quantity + change);
-    }
-  };
+  const sellerName = seller?.sellerName || cartItems[0]?.sellerName || 'Your kitchen';
 
-  const handleRemoveItem = (id: string) => {
-    removeFromCart(String(id));
-  };
+  const handleBrowseFood = () => navigation.navigate('MainTabs', { screen: 'Home' });
 
-  const handleBrowseFood = () => {
-    try {
-      navigation.navigate('MainTabs', { screen: 'Home' });
-    } catch (_) {
-      navigation.navigate('Home');
-    }
+  const openKitchen = () => {
+    if (seller) navigation.navigate('Restaurant', { sellerId: seller.sellerId, sellerName });
+    else handleBrowseFood();
   };
 
   const handleCheckout = () => {
@@ -77,355 +75,162 @@ export function CartScreen() {
       Alert.alert('Empty Cart', 'Please add items to cart before checkout');
       return;
     }
-    navigation.navigate('Checkout' as never);
+    navigation.navigate('Checkout');
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <AppHeader showSearch={false} />
-      
-      <View style={styles.headerSection}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.pageTitle}>My Cart</Text>
-        <Text style={styles.itemCount}>{totalItems} {totalItems === 1 ? "item" : "items"}</Text>
-        {cartItems.length > 0 && (
-          <TouchableOpacity onPress={() => clearCart()} style={{ marginLeft: 8, paddingVertical: 4, paddingHorizontal: 8, backgroundColor: colors.dangerSoft, borderRadius: 6 }}>
-            <Text style={{ fontSize: 12, fontFamily: fonts.semiBold, color: colors.danger }}>Clear All</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <ScreenHeader
+        title="My cart"
+        subtitle={totalItems > 0 ? `${totalItems} ${totalItems === 1 ? 'item' : 'items'}` : undefined}
+        right={
+          cartItems.length > 0 ? (
+            <TouchableOpacity onPress={clearCart} accessibilityRole="button" accessibilityLabel="Remove all items" hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+              <Text style={styles.link}>Clear all</Text>
+            </TouchableOpacity>
+          ) : null
+        }
+      />
 
       {cartItems.length === 0 ? (
-        <View style={styles.emptyCart}>
-          <Ionicons name="cart-outline" size={80} color={colors.textTertiary} />
-          <Text style={styles.emptyTitle}>Your cart is empty</Text>
-          <Text style={styles.emptySubtitle}>Add some delicious food to get started</Text>
-          <TouchableOpacity style={styles.browseButton} onPress={handleBrowseFood}>
-            <Text style={styles.browseButtonText}>Browse Food</Text>
-          </TouchableOpacity>
+        <View style={[styles.body, { justifyContent: 'center' }]}>
+          <EmptyState
+            icon="bag-handle-outline"
+            title="Your cart is empty"
+            subtitle="Add a few dishes from a kitchen near you to get started."
+            actionText="Browse food"
+            onAction={handleBrowseFood}
+          />
         </View>
       ) : (
-        <View style={{ flex: 1 }}>
-          <ScrollView 
-            style={styles.scrollView}
-            contentContainerStyle={{ paddingBottom: 16 }}
-            showsVerticalScrollIndicator={false}
-          >
-            {cartItems.map((item, idx) => {
-              const itemId = String(item.id || (item as any)._id || (item as any).menuItemId || item.name || idx);
-              return (
-              <View key={itemId} style={styles.cartItem}>
-                <Image 
-                  source={{ uri: getImageUrl(item.image) || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&fit=crop' }} 
-                  style={styles.itemImage} 
-                  contentFit="cover"
-                />
-                <View style={styles.itemDetails}>
-                  <View style={styles.itemTopRow}>
-                    {item.isVeg !== undefined && (
-                      <View style={[styles.vegBadge, item.isVeg ? styles.vegBadgeGreen : styles.vegBadgeRed]}>
-                        <View style={[styles.vegDot, item.isVeg ? styles.vegDotGreen : styles.vegDotRed]} />
-                      </View>
-                    )}
-                    <Text style={styles.itemName} numberOfLines={2}>{item.name}</Text>
-                    <TouchableOpacity 
-                      style={styles.removeButton} 
-                      onPress={() => handleRemoveItem(itemId)}
-                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                      accessibilityLabel={`Remove ${item.name}`}
-                    >
-                      <Ionicons name="trash-outline" size={18} color={colors.textTertiary} />
-                    </TouchableOpacity>
-                  </View>
-                  {item.sellerName ? <Text style={styles.itemSeller} numberOfLines={1}>{item.sellerName}</Text> : null}
-                  <View style={styles.itemBottomRow}>
-                    <View style={styles.priceContainer}>
-                      {/* Strike through the selling price only for a real discount (same rule as the bill) */}
-                      {getCartUnitPrice(item) < Number(item.price) ? (
-                        <>
-                          <Text style={styles.itemPrice}>₹{getCartUnitPrice(item)}</Text>
-                          <Text style={styles.originalPrice}>₹{item.price}</Text>
-                        </>
-                      ) : (
-                        <Text style={styles.itemPrice}>₹{item.price}</Text>
-                      )}
-                    </View>
-                    <View style={styles.quantityControls}>
-                      <TouchableOpacity 
-                        style={styles.quantityButton} 
-                        onPress={() => handleQuantityChange(itemId, -1)}
-                      >
-                        <Ionicons name="remove" size={16} color={colors.primary} />
-                      </TouchableOpacity>
-                      <Text style={styles.quantity}>{item.quantity}</Text>
-                      <TouchableOpacity 
-                        style={styles.quantityButton} 
-                        onPress={() => handleQuantityChange(itemId, 1)}
-                      >
-                        <Ionicons name="add" size={16} color={colors.primary} />
-                      </TouchableOpacity>
-                    </View>
-                  </View>
+        <>
+          <ScrollView style={styles.body} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+            <View style={styles.card}>
+              <TouchableOpacity style={styles.kitchen} onPress={openKitchen} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={`Open ${sellerName}`}>
+                <View style={styles.kitchenIcon}>
+                  <Ionicons name="storefront" size={18} color={colors.primary} />
                 </View>
-              </View>
-            );
-            })}
+                <View style={{ flex: 1 }}>
+                  <Text style={type.caption}>Ordering from</Text>
+                  <Text style={type.heading} numberOfLines={1}>{sellerName}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+              </TouchableOpacity>
+              <Divider />
+
+              {cartItems.map((item, idx) => {
+                const id = itemKey(item, idx);
+                const unit = getCartUnitPrice(item);
+                const discounted = unit < Number(item.price);
+                const image = getImageUrl(item.image);
+                return (
+                  <View key={id} style={styles.item}>
+                    <View style={styles.itemImage}>
+                      <Ionicons name="fast-food-outline" size={22} color={colors.primaryBorder} />
+                      {image ? <Image source={{ uri: image }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.itemTitle}>
+                        <View style={{ marginTop: 3 }}><VegIndicator isVeg={!!item.isVeg} size={13} /></View>
+                        <Text style={[type.subheading, { flex: 1 }]} numberOfLines={2}>{item.name}</Text>
+                      </View>
+                      {/* Strike through the selling price only for a real discount (same rule as the bill) */}
+                      <View style={styles.unitPrice}>
+                        <Text style={type.caption}>{formatPrice(unit)}</Text>
+                        {discounted ? <Text style={styles.strike}>{formatPrice(item.price)}</Text> : null}
+                      </View>
+                      {/* At a quantity of one the stepper itself turns into a bin */}
+                      {item.quantity > 1 ? (
+                        <TouchableOpacity
+                          onPress={() => removeFromCart(id)}
+                          style={styles.remove}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Remove ${item.name}`}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                          <Text style={styles.removeText}>Remove</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                    <View style={styles.itemRight}>
+                      <QuantityStepper
+                        size="sm"
+                        quantity={item.quantity}
+                        onIncrement={() => updateQuantity(id, item.quantity + 1)}
+                        onDecrement={() => updateQuantity(id, item.quantity - 1)}
+                      />
+                      <Text style={type.price}>{formatPrice(unit * item.quantity)}</Text>
+                    </View>
+                  </View>
+                );
+              })}
+
+              <Divider />
+              <TouchableOpacity style={styles.addMore} onPress={openKitchen} activeOpacity={0.7} accessibilityRole="button">
+                <Ionicons name="add-circle-outline" size={18} color={colors.primary} />
+                <Text style={styles.link}>Add more items</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={[styles.card, styles.bill]}>
+              <Text style={styles.billTitle} accessibilityRole="header">Bill summary</Text>
+              <PriceRow label="Item total" value={formatPrice(totalAmount)} />
+              {delivery ? (
+                <PriceRow label={`Delivery fee (${delivery.distanceKm} km)`} value={deliveryFee > 0 ? formatPrice(deliveryFee) : 'Free'} tone={deliveryFee > 0 ? 'default' : 'success'} />
+              ) : (
+                <PriceRow label="Delivery fee" value="At checkout" tone="muted" />
+              )}
+              {gst > 0 ? <PriceRow label={`GST (${foodGstRate}%)`} value={formatPrice(gst)} /> : null}
+              <Divider style={{ marginVertical: spacing.sm }} />
+              <PriceRow label="To pay" value={formatPrice(total)} emphasis />
+              <Text style={[type.caption, { marginTop: 2 }]}>The delivery fee depends on your address. You&apos;ll see the final amount at checkout.</Text>
+              {savings > 0 ? (
+                <View style={styles.savings}>
+                  <Ionicons name="pricetag" size={14} color={colors.successStrong} />
+                  <Text style={styles.savingsText}>You save {formatPrice(savings)} on this order</Text>
+                </View>
+              ) : null}
+            </View>
           </ScrollView>
 
-          <View style={styles.checkoutSection}>
-            <View style={styles.billDetails}>
-              <View style={styles.billRow}>
-                <Text style={styles.billLabel}>Subtotal</Text>
-                <Text style={styles.billValue}>₹{totalAmount}</Text>
-              </View>
-              
-              <View style={[styles.billRow, styles.totalRow]}>
-                <Text style={styles.totalLabel}>Total</Text>
-                <Text style={styles.totalValue}>₹{total}</Text>
-              </View>
+          <StickyFooter style={styles.footer}>
+            <View accessible accessibilityLabel={`To pay ${formatPrice(total)}`}>
+              <Text style={type.caption}>To pay</Text>
+              <Text style={styles.footerTotal}>{formatPrice(total)}</Text>
             </View>
-            
-            <TouchableOpacity style={styles.checkoutButton} onPress={handleCheckout}>
-              <Text style={styles.checkoutButtonText}>Proceed to Checkout</Text>
-              <Ionicons name="arrow-forward" size={20} color={colors.white} />
-            </TouchableOpacity>
-          </View>
-        </View>
+            <Button title="Proceed to checkout" iconRight="arrow-forward" onPress={handleCheckout} style={{ flex: 1 }} />
+          </StickyFooter>
+        </>
       )}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.canvas,
-  },
-  headerSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    gap: 12,
-  },
-  backButton: {
-    padding: 4,
-  },
-  pageTitle: {
-    fontSize: 20,
-    fontFamily: fonts.displayBold,
-    color: colors.text,
-    flex: 1,
-  },
-  itemCount: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-  },
-  scrollView: {
-    flex: 1,
-    paddingHorizontal: 16,
-  },
-  cartItem: {
-    ...surfaces.card,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    padding: spacing.md,
-    marginBottom: spacing.md,
-  },
-  itemImage: {
-    width: 76,
-    height: 76,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceMuted,
-  },
-  itemDetails: {
-    flex: 1,
-    marginLeft: spacing.md,
-    minHeight: 76,
-  },
-  itemTopRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-  },
-  itemBottomRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 'auto',
-    paddingTop: spacing.sm,
-  },
-  itemName: {
-    flex: 1,
-    fontSize: 15,
-    lineHeight: 20,
-    fontFamily: fonts.semiBold,
-    color: colors.text,
-  },
-  itemSeller: {
-    fontSize: 12,
-    fontFamily: fonts.regular,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  itemPrice: {
-    fontSize: 16,
-    fontFamily: fonts.bold,
-    color: colors.text,
-  },
-  priceContainer: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: spacing.sm,
-  },
-  originalPrice: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textTertiary,
-    textDecorationLine: 'line-through',
-  },
-  vegBadge: {
-    width: 14,
-    height: 14,
-    marginTop: 3,
-    borderRadius: 3,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1.5,
-  },
-  vegBadgeGreen: {
-    borderColor: colors.success,
-  },
-  vegBadgeRed: {
-    borderColor: colors.danger,
-  },
-  vegDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  vegDotGreen: {
-    backgroundColor: colors.success,
-  },
-  vegDotRed: {
-    backgroundColor: colors.danger,
-  },
-  quantityControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.primaryBorder,
-    backgroundColor: colors.surfaceRaised,
-    height: 34,
-  },
-  quantityButton: {
-    width: 32,
-    height: 32,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  quantity: {
-    minWidth: 22,
-    textAlign: 'center',
-    fontSize: 14,
-    fontFamily: fonts.bold,
-    color: colors.primary,
-  },
-  removeButton: {
-    padding: 2,
-  },
-  emptyCart: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 32,
-  },
-  emptyTitle: {
-    fontSize: 20,
-    fontFamily: fonts.displayBold,
-    color: colors.text,
-    marginTop: 16,
-    marginBottom: 8,
-  },
-  emptySubtitle: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: 24,
-  },
-  browseButton: {
-    backgroundColor: colors.primary,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 25,
-  },
-  browseButtonText: {
-    fontSize: 16,
-    fontFamily: fonts.semiBold,
-    color: colors.white,
-  },
-  checkoutSection: {
-    backgroundColor: colors.surface,
-    padding: 20,
-    paddingBottom: Platform.OS === 'ios' ? 24 : 16,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    shadowColor: '#403126',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  billDetails: {
-    marginBottom: 20,
-  },
-  billRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  billLabel: {
-    fontSize: 14, fontFamily: fonts.regular,
-    color: colors.textSecondary,
-  },
-  billValue: {
-    fontSize: 14,
-    color: colors.text,
-    fontFamily: fonts.medium,
-  },
-  totalRow: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: 12,
-    marginTop: 8,
-  },
-  totalLabel: {
-    fontSize: 16,
-    fontFamily: fonts.bold,
-    color: colors.text,
-  },
-  totalValue: {
-    fontSize: 18,
-    fontFamily: fonts.bold,
-    color: colors.primary,
-  },
-  checkoutButton: {
-    backgroundColor: colors.primary,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 16,
-    borderRadius: 12,
-    gap: 8,
-  },
-  checkoutButtonText: {
-    fontSize: 16,
-    fontFamily: fonts.semiBold,
-    color: colors.white,
-  },
+  container: { flex: 1, backgroundColor: colors.surface },
+  body: { flex: 1, backgroundColor: colors.canvas },
+  content: { padding: spacing.screen, gap: spacing.lg },
+  link: { ...type.label, color: colors.primary },
+
+  card: { ...surfaces.card, paddingHorizontal: spacing.lg },
+  kitchen: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md + 2 },
+  kitchenIcon: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+
+  item: { flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.md + 2 },
+  itemImage: { width: 56, height: 56, borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  itemTitle: { flexDirection: 'row', gap: 6 },
+  unitPrice: { flexDirection: 'row', gap: 6, marginTop: 4 },
+  strike: { ...type.caption, color: colors.textTertiary, textDecorationLine: 'line-through' },
+  remove: { alignSelf: 'flex-start', marginTop: 4 },
+  removeText: { ...type.caption, fontFamily: fonts.semiBold, color: colors.textSecondary, textDecorationLine: 'underline' },
+  itemRight: { alignItems: 'flex-end', gap: spacing.sm },
+  addMore: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 48 },
+
+  bill: { paddingVertical: spacing.lg },
+  billTitle: { ...type.title, fontSize: 18, lineHeight: 24, marginBottom: spacing.xs },
+  savings: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.successSoft, borderRadius: radius.sm, padding: spacing.sm + 2, marginTop: spacing.md },
+  savingsText: { ...type.label, color: colors.successStrong },
+
+  footer: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  footerTotal: { ...type.price, fontSize: 20, lineHeight: 26 },
 });

@@ -9,7 +9,7 @@ import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_LOCATION_LABEL, getReadableLocation, LOCATION_NAME_KEY } from '../../utils/location';
 import { getImageUrl } from '../../config/api';
-import { colors, elevation, radius, spacing, type } from '../../theme';
+import { colors, elevation, fonts, radius, spacing, type } from '../../theme';
 import { IconButton } from './index';
 
 interface AppHeaderProps {
@@ -109,12 +109,14 @@ export const AppHeader = React.memo(function AppHeader({ showSearch = true, show
             accessibilityRole="button"
             accessibilityLabel={`Deliver to ${location}. Tap to refresh location`}
           >
-            <Text style={type.overline}>Deliver to</Text>
-            <View style={styles.locationValueRow}>
-              <Ionicons name="location" size={14} color={colors.primary} />
-              <Text style={styles.locationValue} numberOfLines={1}>{locating && location === DEFAULT_LOCATION_LABEL ? 'Detecting location…' : location}</Text>
+            <View style={styles.locationTitleRow}>
+              <Ionicons name="location" size={15} color={colors.primary} />
+              <Text style={styles.locationPrimary} numberOfLines={1}>
+                {locating && location === DEFAULT_LOCATION_LABEL ? 'Detecting…' : location}
+              </Text>
               <Ionicons name="chevron-down" size={14} color={colors.textSecondary} />
             </View>
+            <Text style={styles.locationSub} numberOfLines={1}>Delivering fresh dabbas nearby</Text>
           </TouchableOpacity>
         )}
 
@@ -139,12 +141,14 @@ export const AppHeader = React.memo(function AppHeader({ showSearch = true, show
         <TouchableOpacity
           style={styles.search}
           onPress={() => navigation.navigate('Search')}
-          activeOpacity={0.8}
+          activeOpacity={0.85}
           accessibilityRole="search"
           accessibilityLabel="Search for dishes, cuisines or restaurants"
         >
-          <Ionicons name="search" size={18} color={colors.textTertiary} />
-          <Text style={styles.searchPlaceholder} numberOfLines={1}>Search for dishes, cuisines or restaurants</Text>
+          <Ionicons name="search" size={18} color={colors.primary} />
+          <Text style={styles.searchPlaceholder} numberOfLines={1}>Search 'Dal Makhani', 'Home Chef', 'Thali'…</Text>
+          <View style={styles.searchDivider} />
+          <Ionicons name="options-outline" size={17} color={colors.textSecondary} />
         </TouchableOpacity>
       ) : null}
 
@@ -219,41 +223,45 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
     paddingBottom: spacing.md,
+    ...elevation.card,
   },
   topRow: {
-    height: 56,
+    height: 58,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    gap: spacing.sm + 2,
     paddingHorizontal: spacing.screen,
   },
-  logo: { width: 40, height: 40 },
+  logo: { width: 38, height: 38 },
   title: { flex: 1 },
-  location: { flex: 1 },
-  locationValueRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 },
-  locationValue: { ...type.subheading, flexShrink: 1 },
+  location: { flex: 1, justifyContent: 'center' },
+  locationTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  locationPrimary: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 20, color: colors.text, flexShrink: 1 },
+  locationSub: { fontFamily: fonts.regular, fontSize: 11, lineHeight: 14, color: colors.textSecondary, marginTop: 1, marginLeft: 19 },
   sellerHeader: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   sellerImage: { width: 40, height: 40, borderRadius: 20 },
   sellerImagePlaceholder: { backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
   actions: { flexDirection: 'row', alignItems: 'center', marginRight: -spacing.xs },
-  avatarButton: { marginLeft: spacing.xs },
-  avatar: { width: 32, height: 32, borderRadius: 16 },
+  avatarButton: { marginLeft: spacing.xs, padding: 2, borderRadius: 20, borderWidth: 1.5, borderColor: colors.primaryBorder },
+  avatar: { width: 30, height: 30, borderRadius: 15 },
   avatarPlaceholder: { backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
   avatarInitial: { ...type.label, color: colors.primary },
   search: {
-    height: 44,
+    height: 46,
     marginHorizontal: spacing.screen,
     marginTop: spacing.xs,
     paddingHorizontal: spacing.md + 2,
-    borderRadius: radius.md,
-    backgroundColor: colors.inputFill,
+    borderRadius: radius.md + 2,
+    backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
     borderColor: colors.border,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: spacing.sm + 2,
+    ...elevation.card,
   },
-  searchPlaceholder: { ...type.small, color: colors.textTertiary, flex: 1 },
+  searchPlaceholder: { fontFamily: fonts.medium, fontSize: 13.5, lineHeight: 18, color: colors.textSecondary, flex: 1 },
+  searchDivider: { width: 1, height: 18, backgroundColor: colors.border },
   menuOverlay: { flex: 1, backgroundColor: 'rgba(48,37,29,0.15)' },
   menu: {
     position: 'absolute',
