@@ -89,7 +89,7 @@ android {
 
     namespace 'com.harsh02032002.DabbaNation'
     defaultConfig {
-        applicationId 'com.dabbnation.user'
+        applicationId 'com.dabbnation.customer'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 6

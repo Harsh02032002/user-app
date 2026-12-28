@@ -29,7 +29,7 @@
       ],
       "predictiveBackGestureEnabled": false,
       "versionCode": 6,
-      "package": "com.dabbnation.user",
+      "package": "com.dabbnation.customer",
       "googleServicesFile": "./google-services.json",
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
