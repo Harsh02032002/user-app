@@ -51,7 +51,7 @@ export default function RegisterScreen() {
 
     setLoading(true);
     try {
-      await register({
+      const res = await register({
         name: name.trim(),
         email: email.trim(),
         phone: finalPhone,
@@ -59,8 +59,11 @@ export default function RegisterScreen() {
         role: 'user',
       });
       // After registration, redirect to verification screen
-      navigation.navigate('Otp', { phone: finalPhone, email: email.trim() });
-      Toast.show({ type: 'success', text1: 'Account created', text2: 'Enter the 6-digit code sent to your email.' });
+      const codeSent = res?.codeSent !== false;
+      navigation.navigate('Otp', { phone: finalPhone, email: email.trim(), codeSent });
+      if (codeSent) {
+        Toast.show({ type: 'success', text1: 'Account created', text2: 'Enter the 6-digit code sent to your email.' });
+      }
     } catch (error: any) {
       setFormError(error?.message || 'Registration failed. Please try again.');
     } finally {
