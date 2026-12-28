@@ -46,7 +46,7 @@ export type RootStackParamList = {
   Landing: undefined;
   Login: undefined;
   SimpleLogin: undefined;
-  Otp: { phone: string; email?: string };
+  Otp: { phone: string; email?: string; codeSent?: boolean };
   Register: { phone: string };
   MainTabs: undefined;
   Cart: undefined;
