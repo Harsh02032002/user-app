@@ -12,6 +12,7 @@ import Toast from 'react-native-toast-message';
 import { Chip, ChipRow, Divider, EmptyState, ErrorState, Notice, Rating, Skeleton } from '../components/common';
 import { useBottomBarClearance } from '../components/common/FloatingCartBar';
 import { FoodItemData, FoodRow, SellerTypeBadge } from '../components/cards';
+import { DishDetailsSheet } from '../components/DishDetailsSheet';
 import { useCart } from '../context/CartContext';
 import { api } from '../services/api';
 import { getImageUrl } from '../config/api';
@@ -79,6 +80,7 @@ export default function RestaurantScreen() {
   const [menu, setMenu] = useState<FoodItemData[]>([]);
   const [selectedCategory, setSelectedCategory] = useState(ALL);
   const [vegOnly, setVegOnly] = useState(false);
+  const [details, setDetails] = useState<FoodItemData | null>(null);
   const [deliveryDistanceKm, setDeliveryDistanceKm] = useState<number | null>(null);
   const [isNotServiceable, setIsNotServiceable] = useState(false);
 
@@ -225,17 +227,18 @@ export default function RestaurantScreen() {
         </View>
       );
     }
-    const { item } = row;
-    const qty = getItemQuantity(item._id);
+    const qty = getItemQuantity(row.item._id);
+    // Out of range: nothing new can be added, but dishes already in the cart can still be removed
+    const item = isNotServiceable && qty === 0 ? { ...row.item, isAvailable: false } : row.item;
     return (
       <View style={styles.dish}>
         <FoodRow
-          // Out of range: nothing new can be added, but dishes already in the cart can still be removed
-          item={isNotServiceable && qty === 0 ? { ...item, isAvailable: false } : item}
+          item={item}
           quantity={qty}
           onAdd={() => handleAdd(item)}
           onIncrement={() => updateQuantity(item._id, qty + 1)}
           onDecrement={() => updateQuantity(item._id, qty - 1)}
+          onDetails={() => setDetails(item)}
         />
         {row.last ? null : <Divider />}
       </View>
@@ -379,6 +382,14 @@ export default function RestaurantScreen() {
         </Animated.Text>
         {ready ? <GlassButton icon="share-social-outline" label={`Share ${name}`} onPress={handleShare} /> : null}
       </View>
+
+      <DishDetailsSheet
+        item={details}
+        quantity={details ? getItemQuantity(details._id) : 0}
+        onClose={() => setDetails(null)}
+        onAdd={handleAdd}
+        onChangeQuantity={(item, qty) => updateQuantity(item._id, qty)}
+      />
     </View>
   );
 }
