@@ -11,7 +11,8 @@ import api from '../config/api';
 import { useCart } from '../context/CartContext';
 import { Card, Divider, EmptyState, ErrorState, ScreenHeader, SkeletonList } from '../components/common';
 import { useBottomBarClearance } from '../components/common/FloatingCartBar';
-import { FoodRow } from '../components/cards';
+import { FoodItemData, FoodRow } from '../components/cards';
+import { DishDetailsSheet } from '../components/DishDetailsSheet';
 import { colors, formatPrice, radius, spacing, type } from '../theme';
 
 interface SubscriptionSummary {
@@ -31,6 +32,7 @@ export default function SubscriptionItemsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [subscription, setSubscription] = useState<SubscriptionSummary | null>(null);
   const [items, setItems] = useState<any[]>([]);
+  const [details, setDetails] = useState<FoodItemData | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -122,6 +124,7 @@ export default function SubscriptionItemsScreen() {
                     onAdd={() => add(item)}
                     onIncrement={() => updateQuantity(item._id, qty + 1)}
                     onDecrement={() => updateQuantity(item._id, qty - 1)}
+                    onDetails={() => setDetails({ ...item, isVeg: item.isVeg !== false })}
                   />
                 </View>
               );
@@ -136,6 +139,13 @@ export default function SubscriptionItemsScreen() {
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <ScreenHeader title="Plan items" subtitle="Order these using your subscription balance" />
       {renderBody()}
+      <DishDetailsSheet
+        item={details}
+        quantity={details ? getItemQuantity(details._id) : 0}
+        onClose={() => setDetails(null)}
+        onAdd={add}
+        onChangeQuantity={(item, qty) => updateQuantity(item._id, qty)}
+      />
     </SafeAreaView>
   );
 }
