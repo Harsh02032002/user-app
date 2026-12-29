@@ -13,6 +13,7 @@ import { getImageUrl, getSubscriptionPlanImage } from '../../config/api';
 import { SERVICE_RADIUS_KM } from '../../config/serviceArea';
 import { api } from '../../services/api';
 import { LOCATION_COORDS_KEY, LOCATION_NAME_KEY } from '../../utils/location';
+import { matchesKitchenType } from '../../utils/kitchenType';
 import { AppHeader } from '../../components/common/AppHeader';
 import { useBottomBarClearance } from '../../components/common/FloatingCartBar';
 import { Chip, ChipRow, EmptyState, ErrorState, SegmentedControl, Skeleton } from '../../components/common';
@@ -72,8 +73,6 @@ const HOW_IT_WORKS: { icon: IconName; title: string; text: string }[] = [
 ];
 
 const isKitchenType = (v: string | null): v is KitchenType => v === 'all' || v === 'home_chef' || v === 'restaurant';
-const matchesType = (sellerType: string | undefined, selected: KitchenType) =>
-  selected === 'all' || sellerType === selected || (selected === 'home_chef' && sellerType === 'home-chef');
 const sellerIdOf = (item: FoodItemData): string => (typeof item.sellerId === 'object' ? item.sellerId?._id : item.sellerId) || '';
 
 export function HomeScreen() {
@@ -205,7 +204,8 @@ export function HomeScreen() {
       if (!isCurrent()) return;
       // No nearby sellers -> keep the menu strictly empty (never show distant food)
       const menu = sellers.length
-        ? await api.user.getMenuItems({ ...params, sellerIds: sellers.map((s: SellerCardData) => s._id).join(',') }).catch((e: any) => {
+        // These kitchens already match the chosen type, so don't filter their dishes by it again
+        ? await api.user.getMenuItems({ ...params, type: undefined, sellerIds: sellers.map((s: SellerCardData) => s._id).join(',') }).catch((e: any) => {
             console.log('[HomeScreen] Menu error:', e);
             return null;
           })
@@ -249,7 +249,7 @@ export function HomeScreen() {
   const dishesOfType = useMemo(() => {
     if (selectedType === 'all') return allMenuItems;
     const typeById = new Map(allSellers.map((s) => [s._id, s.type]));
-    return allMenuItems.filter((item) => matchesType(item.sellerId?.type || typeById.get(sellerIdOf(item)), selectedType));
+    return allMenuItems.filter((item) => matchesKitchenType(item.sellerId?.type || typeById.get(sellerIdOf(item)), selectedType));
   }, [allMenuItems, allSellers, selectedType]);
 
   const dishes = useMemo(
@@ -264,7 +264,7 @@ export function HomeScreen() {
   );
 
   const sellers = useMemo(() => {
-    const ofType = allSellers.filter((s) => matchesType(s.type, selectedType) && (!filters.includes('rated') || Number(s.rating || 0) >= MIN_RATING));
+    const ofType = allSellers.filter((s) => matchesKitchenType(s.type, selectedType) && (!filters.includes('rated') || Number(s.rating || 0) >= MIN_RATING));
     // Veg and price describe dishes, so keep kitchens serving a match. With a partial menu we can't tell: keep them all.
     if (!(filters.includes('veg') || filters.includes('budget')) || allMenuItems.length >= MENU_PAGE_SIZE) return ofType;
     const serving = new Set(
@@ -309,7 +309,7 @@ export function HomeScreen() {
   const locationState = userLocation ? 'ready' : locationFailed ? 'unavailable' : 'resolving';
   const waiting = locationState === 'resolving' || (locationState === 'ready' && feedLoading);
   const showDishSkeleton = waiting && dishesOfType.length === 0;
-  const showSellerSkeleton = waiting && allSellers.every((s) => !matchesType(s.type, selectedType));
+  const showSellerSkeleton = waiting && allSellers.every((s) => !matchesKitchenType(s.type, selectedType));
   const typeNoun = selectedType === 'home_chef' ? 'Home chefs' : selectedType === 'restaurant' ? 'Restaurants' : 'Kitchens';
   const place = locationName.split(',')[0];
 
