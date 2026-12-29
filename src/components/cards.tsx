@@ -19,7 +19,7 @@ const ImageFallback: React.FC<{ icon: React.ComponentProps<typeof Ionicons>['nam
 );
 
 /** Remote image that falls back to a neutral placeholder when missing or when it fails to load */
-const SmartImage: React.FC<{ uri?: string | null; icon: React.ComponentProps<typeof Ionicons>['name']; style?: StyleProp<ImageStyle | ViewStyle> }> = ({ uri, icon, style }) => {
+export const SmartImage: React.FC<{ uri?: string | null; icon: React.ComponentProps<typeof Ionicons>['name']; style?: StyleProp<ImageStyle | ViewStyle> }> = ({ uri, icon, style }) => {
   const [failed, setFailed] = React.useState(false);
   React.useEffect(() => setFailed(false), [uri]);
   if (!uri || failed) return <ImageFallback icon={icon} style={style as StyleProp<ViewStyle>} />;
@@ -214,8 +214,10 @@ export const FoodRow: React.FC<{
   onDecrement: () => void;
   /** Makes the text and photo open the dish's kitchen; ADD stays its own control */
   onPress?: () => void;
+  /** Makes them open the dish's own details instead, and says so under the description */
+  onDetails?: () => void;
   right?: React.ReactNode;
-}> = ({ item, quantity, onAdd, onIncrement, onDecrement, onPress, right }) => {
+}> = ({ item, quantity, onAdd, onIncrement, onDecrement, onDetails, onPress = onDetails, right }) => {
   const { final, strike, discountPercent } = getFoodPricing(item);
   const img = getImageUrl(item.image);
   const unavailable = item.isAvailable === false;
@@ -252,6 +254,7 @@ export const FoodRow: React.FC<{
           ) : null}
         </View>
         {item.description ? <Text style={[type.caption, { marginTop: 6, lineHeight: 17 }]} numberOfLines={2}>{item.description}</Text> : null}
+        {onDetails ? <Text style={styles.moreLink}>View more</Text> : null}
         {right}
       </TouchableOpacity>
       <View style={styles.rowImageCol}>
@@ -408,6 +411,7 @@ const styles = StyleSheet.create({
   foodFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 4 },
   strike: { ...type.caption, color: colors.textTertiary, textDecorationLine: 'line-through' },
 
+  moreLink: { ...type.caption, fontFamily: fonts.bold, color: colors.primary, marginTop: 4 },
   foodRow: { flexDirection: 'row', paddingVertical: spacing.lg + 2 },
   rowTagLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   bestsellerPill: {
