@@ -7,10 +7,9 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { getImageUrl } from '../config/api';
+import { isHomeChef, kitchenTypeLabel } from '../utils/kitchenType';
 import { colors, elevation, fonts, formatPrice, radius, spacing, type } from '../theme';
 import { AddToCartButton, Badge, Rating, VegIndicator } from './common';
-
-const isHomeChef = (t?: string) => t === 'home_chef' || t === 'home-chef';
 
 /** Neutral image placeholder — never substitute unrelated stock photos for a seller's own images */
 const ImageFallback: React.FC<{ icon: React.ComponentProps<typeof Ionicons>['name']; style?: StyleProp<ViewStyle> }> = ({ icon, style }) => (
@@ -29,7 +28,7 @@ const SmartImage: React.FC<{ uri?: string | null; icon: React.ComponentProps<typ
 
 export const SellerTypeBadge: React.FC<{ sellerType?: string; style?: StyleProp<ViewStyle> }> = ({ sellerType, style }) => (
   <Badge
-    text={isHomeChef(sellerType) ? 'Home Chef' : 'Restaurant'}
+    text={kitchenTypeLabel(sellerType)}
     icon={isHomeChef(sellerType) ? 'home' : 'restaurant'}
     variant={isHomeChef(sellerType) ? 'success' : 'primary'}
     style={style}
@@ -70,7 +69,7 @@ export const SellerCard: React.FC<{
       accessibilityRole="button"
       accessibilityLabel={[
         seller.businessName,
-        isHomeChef(seller.type) ? 'Home Chef' : 'Restaurant',
+        kitchenTypeLabel(seller.type),
         seller.rating ? `rated ${Number(seller.rating).toFixed(1)}` : 'new',
         seller.distanceKm != null ? `${seller.distanceKm} kilometres away` : null,
       ].filter(Boolean).join(', ')}
@@ -106,7 +105,7 @@ export const SellerCard: React.FC<{
             )}
           </View>
           <Text style={[type.caption, { marginTop: 2 }]} numberOfLines={1}>
-            {seller.cuisines && seller.cuisines.length ? seller.cuisines.join(' · ') : isHomeChef(seller.type) ? 'Home-cooked meals · Fresh daily' : 'Multi-cuisine restaurant'}
+            {seller.cuisines && seller.cuisines.length ? seller.cuisines.join(' · ') : isHomeChef(seller.type) ? 'Home-cooked meals · Fresh daily' : seller.type === 'restaurant' ? 'Multi-cuisine restaurant' : 'Freshly made to order'}
           </Text>
           {meta ? (
             <View style={styles.sellerMeta}>
